@@ -6,8 +6,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import ts from 'typescript';
-import { momentCard, momentThemes, INTRO_SECONDS, OUTRO_SECONDS } from '../lib/moment-design.mjs';
+import { momentThemes } from '../lib/moment-design.mjs';
+import { coverSvgAt, planMomentTimeline } from '../lib/moment-timeline.mjs';
 import { cutTransitions } from '../lib/cut-transitions.mjs';
+import { chapterOverlay } from '../lib/moment-chapter.mjs';
 
 const source = await readFile(new URL('../lib/browser-export.ts', import.meta.url), 'utf8');
 const compiled = ts.transpileModule(source, {
@@ -50,7 +52,9 @@ function harness(failure = '') {
     exports: module.exports, module, Blob, File, Uint8Array, TextEncoder,
     require(name) {
       if (name === '@ffmpeg/ffmpeg') return { FFmpeg };
-      if (name === './moment-design.mjs') return { momentCard, momentThemes, INTRO_SECONDS, OUTRO_SECONDS };
+      if (name === './moment-design.mjs') return { momentThemes };
+      if (name === './moment-timeline.mjs') return { coverSvgAt, planMomentTimeline };
+      if (name === './moment-chapter.mjs') return { chapterOverlay };
       if (name === './cut-transitions.mjs') return { cutTransitions };
       throw new Error(`Unexpected dependency: ${name}`);
     },
@@ -88,8 +92,8 @@ function harness(failure = '') {
 }
 
 const { state, renderVideo } = harness();
-// Exact 55-second clip budget plus 3+2-second cards reaches the 60-second limit.
-const result = await renderVideo([clip(2, 27), clip(4, 34)], { theme: 'night' });
+// At the limit every output second belongs to one of the two selected source ranges.
+const result = await renderVideo([clip(2, 32), clip(4, 34)], { theme: 'night' });
 assert.equal(result.type, 'video/mp4');
 assert.equal(result.size, 4);
 assert.deepEqual(state.requests.slice().sort(), corePaths.slice().sort());
@@ -97,31 +101,32 @@ const cuts = state.commands.filter(args => /^cut-\d+\.mp4$/.test(args.at(-1)));
 assert.equal(cuts.length, 2);
 for (const [i, args] of cuts.entries()) {
   assert.equal(option(args, '-ss'), String([2, 4][i]));
-  assert.equal(option(args, '-t'), String([25, 30][i]));
+  assert.equal(option(args, '-t'), '30');
   assert.equal(option(args, '-c:v'), 'libx264');
   assert.equal(option(args, '-pix_fmt'), 'yuv420p');
   assert.equal(option(args, '-c:a'), 'aac');
   assert.equal(option(args, '-ar'), '44100');
   assert.equal(option(args, '-ac'), '2');
   assert.match(option(args, '-af'), i === 0 ? /afade=t=out/ : /afade=t=in/);
-  assert.match(option(args, '-vf'), i === 0 ? /fade=t=out/ : /fade=t=in/);
-  assert.match(option(args, '-vf'), /scale=720:1280.*setsar=1,fps=30/);
+  assert.match(option(args, '-filter_complex'), i === 0 ? /fade=t=out/ : /fade=t=in/);
+  assert.match(option(args, '-filter_complex'), /scale=720:1280.*setsar=1,fps=30/);
   const maps = args.flatMap((arg, index) => arg === '-map' ? [args[index + 1]] : []);
-  assert.deepEqual(maps, ['0:v:0', i === 0 ? '0:a:0' : '1:a:0']);
+  assert.deepEqual(maps, ['[layer1]', i === 0 ? '0:a:0' : '1:a:0']);
   assert.equal(args.includes('anullsrc=channel_layout=stereo:sample_rate=44100'), i === 1);
 }
-for (const [kind, seconds, input] of [['intro', 3, 'cut-0.mp4'], ['outro', 2, 'cut-1.mp4']]) {
-  const args = state.commands.find(args => args.at(-1) === `${kind}.mp4`);
-  assert.equal(option(args, '-t'), String(seconds));
-  assert.equal(option(args, '-i'), input);
-  assert.equal(option(args, '-framerate'), '10');
-  assert.ok(args.includes('2:a:0'));
-  assert.equal(option(args, '-r'), '30');
-  assert.equal([...state.writes.keys()].filter(name => name.startsWith(`${kind}-`)).length, seconds * 10);
-  assert.equal(state.deleted.filter(name => name.startsWith(`${kind}-`)).length, seconds * 10);
+for (const [i, kind, seconds] of [[0, 'intro', 3], [1, 'outro', 2]]) {
+  const args = cuts[i];
+  assert.ok(args.includes(`${kind}-%03d.png`));
+  assert.equal(option(args, '-framerate'), '15');
+  assert.equal([...state.writes.keys()].filter(name => name.startsWith(`${kind}-`)).length, seconds * 15);
+  assert.equal(state.deleted.filter(name => name.startsWith(`${kind}-`)).length, seconds * 15);
 }
-assert.equal(state.frames, 50);
-assert.equal(new TextDecoder().decode(state.writes.get('list.txt')), "file 'intro.mp4'\nfile 'cut-0.mp4'\nfile 'cut-1.mp4'\nfile 'outro.mp4'");
+assert.match(option(cuts[1], '-filter_complex'), /setpts=PTS-STARTPTS\+28\/TB/);
+assert.match(option(cuts[1], '-filter_complex'), /gte\(t,28\)\*lt\(t,30\)/);
+assert.equal(state.commands.filter(args => args.includes('-ss')).length, 2, 'each source trim is encoded once');
+assert.ok(!state.commands.some(args => args.includes('-stream_loop')));
+assert.equal(state.frames, 75);
+assert.equal(new TextDecoder().decode(state.writes.get('list.txt')), "file 'cut-0.mp4'\nfile 'cut-1.mp4'");
 const concat = state.commands.at(-1);
 assert.equal(option(concat, '-t'), '60');
 assert.equal(option(concat, '-c'), 'copy');
@@ -136,6 +141,47 @@ assert.equal(state.terminated, 1);
   await renderVideo([clip(0, 1)], { theme: 'sage', muteAudio: true });
   const cut = state.commands.find(args => args.at(-1) === 'cut-0.mp4');
   assert.match(option(cut, '-af'), /(?:^|,)volume=0(?:,|$)/);
+}
+{
+  const high = harness();
+  await high.renderVideo([clip(0, 1)], { theme: 'sage', resolution: '1080' });
+  const cut = high.state.commands.find(args => args.at(-1) === 'cut-0.mp4');
+  assert.match(option(cut, '-filter_complex'), /scale=1080:1920.*flags=lanczos/);
+  assert.equal(option(cut, '-crf'), '20');
+  assert.equal(option(cut, '-b:a'), '192k');
+}
+{
+  const chapters = harness();
+  const body = [
+    { ...clip(0, 6), routineId: 'read', routineName: '책 & <음악>' },
+    { ...clip(0, 2), routineId: 'read', routineName: '책 & <음악>' },
+    { ...clip(0, 2), routineId: null, routineName: '기타' },
+    { ...clip(2.2, 2.3), routineId: 'rest', routineName: '마음에 쉼표' },
+  ];
+  assert.match(chapterOverlay('책 & <음악>'), /책 &amp; &lt;음악&gt;/);
+  assert.match(chapterOverlay('긴'.repeat(40)), /…<\/text>/);
+  await chapters.renderVideo(body, { theme: 'night' });
+  const out = name => chapters.state.commands.find(command => command.at(-1) === name);
+  const graph = option(out('cut-0.mp4'), '-filter_complex');
+  assert.match(graph, /gte\(t,3\)\*lt\(t,4.5\)/, 'chapter follows the opening cover in a sufficiently long part');
+  assert.match(graph, /\[layer1\]\[graphic1\]overlay/, 'chapter is applied on top of the cover');
+  assert.equal(out('cut-1.mp4').includes('chapter.png'), false);
+  assert.equal(out('cut-2.mp4').includes('chapter.png'), false);
+  assert.ok(out('cut-3.mp4').includes('chapter.png'), 'the short last part retains its chapter');
+  assert.equal(chapters.state.deleted.filter(name => name === 'chapter.png').length, 2);
+  assert.equal(chapters.state.urls.size, 0);
+}
+{
+  const single = harness();
+  await single.renderVideo([clip(7, 7.1)], { theme: 'night' });
+  const encodes = single.state.commands.filter(args => args.includes('-ss'));
+  assert.equal(encodes.length, 1);
+  const args = encodes[0];
+  assert.equal(option(args, '-ss'), '7');
+  assert.ok(Math.abs(Number(option(args, '-t')) - 0.1) < 1e-6);
+  assert.ok(args.includes('intro-%03d.png') && args.includes('outro-%03d.png'));
+  assert.ok(!args.includes('-stream_loop'));
+  assert.equal(new TextDecoder().decode(single.state.writes.get('list.txt')), "file 'cut-0.mp4'");
 }
 for (const failure of ['fetch', 'load', 'encode', 'canvas', 'image', 'png', 'read']) {
   const { state, renderVideo } = harness(failure);
@@ -161,7 +207,7 @@ for (const [name, clips, design] of [
   ['under 0.1 second', [clip(0, 0.099)], {}],
   ['NaN start', [clip(NaN, 1)], {}],
   ['infinite end', [clip(0, Infinity)], {}],
-  ['over 55 second budget', [clip(0, 55.002)], {}],
+  ['over 60 second budget', [clip(0, 60.002)], {}],
   ['single oversized file', [sizedClip(maxBytes + 1)], {}],
   ['aggregate oversized files', [sizedClip(maxBytes / 2), sizedClip(maxBytes / 2 + 1)], {}],
   ['unknown theme', [clip(0, 1)], { theme: 'unknown' }],
@@ -175,7 +221,7 @@ for (const [name, clips, design] of [
   ['minimum duration', [clip(0, 0.1)], {}],
   ['12 clips', Array.from({ length: 12 }, () => clip(0, 1)), { theme: 'warm' }],
   ['exact size limit', [sizedClip(maxBytes)], { theme: 'sage' }],
-  ['rounding tolerance', [clip(0, 55.0005)], { theme: 'night' }],
+  ['rounding tolerance', [clip(0, 60.0005)], { theme: 'night' }],
 ]) {
   const { state, renderVideo } = harness();
   const result = await renderVideo(clips, design);
@@ -183,5 +229,18 @@ for (const [name, clips, design] of [
   assert.equal(state.urls.size, 0, `${name}: object URL cleanup`);
   assert.equal(state.terminated, 1, `${name}: worker termination`);
 }
-console.log('PASS browser export: trim ranges, mixed audio, 3+2s cards, 60s cap, local-only assets, seven failure cleanup paths, and input validation boundaries.');
+console.log('PASS browser export: continuous source trims, original audio through covers, short single-cut overlays, 60s cap, local-only assets, seven failure cleanup paths, and input validation boundaries.');
 console.log('Scope: mocked orchestration only; real browser encoding, pixels and decoded timing are not asserted.');
+
+// Cancelling during preparation must terminate the worker and release generated URLs.
+{
+  const cancelled = harness();
+  const controller = new AbortController();
+  await assert.rejects(cancelled.renderVideo([clip(0, 1)], { theme: 'night' }, {
+    signal: controller.signal,
+    onStage() { controller.abort(); },
+  }), /취소/);
+  assert.equal(cancelled.state.terminated, 1);
+  assert.equal(cancelled.state.urls.size, 0);
+  console.log('PASS: cancellation terminates the worker and releases temporary URLs.');
+}

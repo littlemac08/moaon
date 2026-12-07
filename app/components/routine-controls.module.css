@@ -1,0 +1,101 @@
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 18px 0 20px;
+}
+
+.controls button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: 999px;
+  font-family: inherit;
+  font-weight: 650;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.controls button:focus-visible { outline: 3px solid #5781b5; outline-offset: 3px; }
+.controls .launch {
+  flex: 0 1 344px;
+  min-height: 60px;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 8px 7px 24px;
+  background: #203c5e;
+  color: #f8fbff;
+  box-shadow: inset 0 1px 0 #ffffff1c, 0 3px 8px #1d365917;
+  font-size: 17px;
+  font-weight: 750;
+  letter-spacing: -.035em;
+  scroll-margin-block: 76px var(--dock-clearance, 120px);
+  transition: background .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+
+.mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: #1b3958;
+  background: #c4e4fa;
+  transition: background .18s ease, transform .18s ease;
+}
+.mark svg:global(.lucide-play) { margin-left: 2px; }
+@media (hover: hover) {
+  .controls .launch:hover:not(:disabled) {
+    background: #294b71;
+    filter: none;
+    box-shadow: inset 0 1px 0 #ffffff21, 0 4px 12px #1d365920;
+  }
+  .launch:hover:not(:disabled) .mark { background: #d9eeff; }
+}
+.controls .launch:active:not(:disabled) { transform: translateY(1px); }
+.launch:active:not(:disabled) .mark { transform: scale(.94); }
+
+.secondary {
+  min-height: 50px;
+  min-width: 82px;
+  padding: 8px 16px;
+  border: 1px solid #b7cadd;
+  background: #f9fbfe;
+  color: #334f70;
+  font-size: 14px;
+}
+.secondary:hover { background: #e9f0f7; }
+.manual {
+  min-height: 44px;
+  padding: 6px 10px;
+  color: #486482;
+  background: transparent;
+  font-size: 13px;
+}
+.manual:hover:not(:disabled) { background: #e9f0f7; }
+
+@media (max-width: 760px) {
+  .controls { scroll-snap-align: end; }
+}
+
+@media (max-width: 540px) {
+  .controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; }
+  .controls[data-session="idle"] .launch, .manual { grid-column: 1 / -1; }
+  .controls .launch { min-width: 0; min-height: 56px; padding: 7px 7px 7px 20px; }
+  .mark { width: 40px; height: 40px; }
+  .manual { justify-self: end; }
+  .secondary { min-width: 86px; padding-inline: 14px; }
+}
+
+@media (max-width: 360px) {
+  .controls .launch { gap: 6px; padding-left: 16px; font-size: 16px; }
+  .mark { width: 36px; height: 36px; }
+  .secondary { padding-inline: 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .controls button, .mark { transition: none; }
+  .controls .launch:active:not(:disabled), .launch:active:not(:disabled) .mark { transform: none; }
+}

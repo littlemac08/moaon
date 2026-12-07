@@ -1,0 +1,13 @@
+.sequence { margin: 8px 0 18px; padding: 14px; background: #f3f7fb; border-radius: 12px; color: #304760; }
+.heading { display:flex; justify-content:space-between; align-items:baseline; gap:8px; font-size:13px; }
+.heading span, .legend span { font-variant-numeric:tabular-nums; }
+.track { display:flex; overflow:hidden; gap:2px; min-height:8px; background:white; border-radius:8px; margin:10px 0; }
+.track i { flex-basis:0; min-width:1px; }
+.legend { margin:0; padding:0; display:flex; flex-wrap:wrap; gap:4px 13px; list-style:none; }
+.legend li { font-size:12px; line-height:1.6; overflow-wrap:anywhere; }
+.legend i { display:inline-block; width:7px; height:7px; border-radius:2px; margin-right:4px; }
+.legend span { color:#516880; }
+.track i, .legend li i { background:#709aaa; }
+.track i:nth-child(3n), .legend li:nth-child(3n) i { background:#557bb4; }
+.track i:nth-child(3n+1), .legend li:nth-child(3n+1) i { background:#a18ab2; }
+.covers { margin: 8px 0 0; font-size: 12px; color: #516880; font-variant-numeric: tabular-nums; }

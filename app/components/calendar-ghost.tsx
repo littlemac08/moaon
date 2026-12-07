@@ -12,7 +12,7 @@ export function CalendarGhost({ progress }: { progress: number }) {
       <defs><clipPath id={id}><path d={outline} /></clipPath></defs>
       <path d={outline} fill="#f7faff" />
       <g clipPath={`url(#${id})`}>
-        <g className="yuri-water-level" style={{ "--wave-y": `${85 - value * .79}px` } as React.CSSProperties}>
+        <g className="yuri-water-level" style={{ "--wave-y": `${80 - value * .74}px` } as React.CSSProperties}>
           <path className="yuri-wave yuri-wave-front" d="M-100 0 C-75 5 -75 -5 -50 0 S-25 5 0 0 S25 -5 50 0 S75 5 100 0 S125 -5 150 0 S175 5 200 0 V120 H-100 Z" />
         </g>
       </g>

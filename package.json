@@ -11,7 +11,7 @@
     "predev": "node scripts/prepare-browser-assets.mjs",
     "prebuild": "node scripts/prepare-browser-assets.mjs",
     "build:sites": "node scripts/build-sites.mjs",
-    "check:browser": "node scripts/check-browser-export.mjs",
+    "check:browser": "node scripts/check-browser-export.mjs && node scripts/check-moment-parts.mjs && node scripts/check-video-metadata.mjs",
     "check:sites": "node scripts/check-sites.mjs"
   },
   "keywords": [],

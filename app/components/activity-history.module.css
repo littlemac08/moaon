@@ -1,0 +1,90 @@
+.days {
+  display: grid;
+  gap: 24px;
+  color: var(--text);
+}
+
+.dayHeading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 0 0 9px;
+  border-bottom: 1px solid var(--line);
+}
+.dayHeading h3 {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  margin: 0;
+  color: #314d70;
+  font-size: 15px;
+  font-weight: 650;
+}
+.secondaryDate, .dayTotal {
+  color: #576c84;
+  font-size: 12px;
+  font-weight: 500;
+}
+.dayTotal, .duration { font-variant-numeric: tabular-nums; }
+.list { margin: 0; padding: 0; list-style: none; }
+.row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) max-content 44px;
+  gap: 10px;
+  align-items: center;
+  padding: 7px 0;
+}
+.row + .row { border-top: 1px solid #edf1f6; }
+.modeIcon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #eff4fb;
+  color: #57749c;
+}
+.entry { display: grid; gap: 3px; min-width: 0; }
+.entry strong { color: #283c56; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.entry span { color: #5e7187; font-size: 12px; overflow-wrap: anywhere; }
+.duration { color: #314e72; font-size: 13px; font-weight: 600; }
+.remove {
+  display: grid;
+  place-items: center;
+  justify-self: end;
+  width: 44px;
+  height: 44px;
+  color: #64768b;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+}
+.remove:hover, .remove:focus-visible { color: #833b43; background: #fff1f0; }
+.extra summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  width: fit-content;
+  padding: 4px 8px;
+  margin-inline-start: -8px;
+  border-radius: 7px;
+  color: #365f99;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+.extra summary::-webkit-details-marker { display: none; }
+.hide, .extra[open] .show { display: none; }
+.extra[open] .hide { display: inline; }
+.extra[open] summary svg { transform: rotate(180deg); }
+.extra summary:focus-visible, .remove:focus-visible { outline: 2px solid #456ba5; outline-offset: -2px; }
+
+@media (max-width: 480px) {
+  .row { gap: 7px; grid-template-columns: 28px minmax(0, 1fr) max-content 44px; }
+  .modeIcon { width: 28px; height: 28px; }
+}

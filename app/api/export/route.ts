@@ -1,11 +1,8 @@
 import sharp from "sharp";
 import { cutTransitions } from "../../../lib/cut-transitions.mjs";
-import {
-  momentCard,
-  momentThemes,
-  INTRO_SECONDS,
-  OUTRO_SECONDS,
-} from "../../../lib/moment-design.mjs";
+import { momentThemes } from "../../../lib/moment-design.mjs";
+import { coverSvgAt, planMomentTimeline } from "../../../lib/moment-timeline.mjs";
+import { chapterOverlay } from "../../../lib/moment-chapter.mjs";
 import { NextResponse } from "next/server";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -60,14 +57,15 @@ export async function POST(request: Request) {
           !Number.isFinite(c.start) ||
           !Number.isFinite(c.end) ||
           c.start < 0 ||
-          c.end - c.start < 0.1,
+          c.end - c.start < 0.1 - 1e-6,
       ) ||
       !Number.isFinite(total) ||
-      total > 60 - INTRO_SECONDS - OUTRO_SECONDS + 0.001
+      total > 60 + 0.001
     )
       throw new Error(
-        "각 컷은 0.1초 이상, 브랜드 장면 5초를 제외한 원본 컷 합계는 55초 이하여야 합니다.",
+        "각 컷은 0.1초 이상, 원본 컷 합계는 60초 이하여야 합니다.",
       );
+    const timeline = planMomentTimeline(cuts);
     dir = await mkdtemp(join(tmpdir(), "morrow-"));
     const ffmpeg = require("ffmpeg-static") as string;
     const ffprobe = process.env.FFPROBE_PATH || (require("ffprobe-static").path as string);
@@ -105,26 +103,58 @@ export async function POST(request: Request) {
       const hasAudio = meta.streams.some(
         (s: { codec_type: string }) => s.codec_type === "audio",
       );
-      const seconds = cuts[i].end - cuts[i].start;
-      const duration = String(seconds);
-      const transition = cutTransitions(seconds, i, cuts.length);
+      const cut = timeline.cuts[i];
+      const duration = String(cut.duration);
+      const transition = cutTransitions(cut.duration, i, cuts.length);
       const args = ["-y", "-ss", String(cuts[i].start), "-i", input];
-      if (!hasAudio)
-        args.push(
-          "-f",
-          "lavfi",
-          "-i",
-          "anullsrc=channel_layout=stereo:sample_rate=44100",
-        );
+      if (!hasAudio) {
+        args.push("-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100");
+      }
+      const filters = [
+        "[0:v:0]" + [
+          "scale=720:1280:force_original_aspect_ratio=decrease:force_divisible_by=2",
+          "pad=720:1280:(ow-iw)/2:(oh-ih)/2:color=0x141c18", "setsar=1", "fps=30", ...transition.video,
+        ].join(",") + "[base]",
+      ];
+      let layer = "base";
+      let inputIndex = hasAudio ? 1 : 2;
+
+      // Place only the animated graphics on the source clock. The source video and
+      // audio are each read from their trim point through the end in a single pass.
+      for (const [kind, start, length] of [
+        ["intro", 0, cut.intro],
+        ["outro", cut.duration - cut.outro, cut.outro],
+      ] as const) {
+        const firstFrame = Math.ceil(start * 30 - 1e-6);
+        const endFrame = Math.ceil((start + length) * 30 - 1e-6);
+        if (firstFrame >= endFrame) continue;
+        const prefix = `cover-${i}-${kind}`;
+        for (let frame = firstFrame; frame < endFrame; frame++) {
+          const svg = coverSvgAt(cut, frame / 30, design);
+          // The shared clock can return null at a transparent boundary frame.
+          const picture = svg ? sharp(Buffer.from(svg)) : sharp({
+            create: { width: 720, height: 1280, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+          });
+          await picture.png().toFile(join(dir, `${prefix}-${String(frame - firstFrame).padStart(3, "0")}.png`));
+        }
+        args.push("-framerate", "30", "-i", join(dir, `${prefix}-%03d.png`));
+        filters.push(`[${inputIndex}:v]format=rgba,tpad=start=${firstFrame}:color=black@0[${kind}]`);
+        filters.push(`[${layer}][${kind}]overlay=eof_action=pass[with-${kind}]`);
+        layer = `with-${kind}`;
+        inputIndex++;
+      }
+      if (cut.chapterName && cut.chapterEnd > cut.chapterStart) {
+        const path = join(dir, `chapter-${i}.png`);
+        await sharp(Buffer.from(chapterOverlay(cut.chapterName))).png().toFile(path);
+        args.push("-i", path);
+        filters.push(`[${layer}][${inputIndex}:v]overlay=enable='gte(t,${cut.chapterStart})*lt(t,${cut.chapterEnd})'[chapter]`);
+        layer = "chapter";
+      }
       args.push(
-        "-t",
-        duration,
-        "-map",
-        "0:v:0",
-        "-map",
-        hasAudio ? "0:a:0" : "1:a:0",
-        "-vf",
-        ["scale=720:1280:force_original_aspect_ratio=decrease", "pad=720:1280:(ow-iw)/2:(oh-ih)/2:color=0x141c18", "setsar=1", "fps=30", ...transition.video].join(","),
+        "-t", duration,
+        "-filter_complex", filters.join(";"),
+        "-map", `[${layer}]`,
+        "-map", hasAudio ? "0:a:0" : "1:a:0",
         "-c:v",
         "libx264",
         "-preset",
@@ -147,55 +177,9 @@ export async function POST(request: Request) {
       );
       await run(ffmpeg, args, { timeout: 120000, maxBuffer: 4 * 1024 * 1024 });
     }
-    for (const [kind, duration] of [
-      ["intro", INTRO_SECONDS],
-      ["outro", OUTRO_SECONDS],
-    ] as const) {
-      // Render time-based SVG frames; the browser uses the exact same renderer.
-      for (let frame = 0; frame < duration * 30; frame++) {
-        await sharp(Buffer.from(momentCard({ ...design, kind, time: frame / 30 })))
-          .png().toFile(join(dir, `${kind}-${String(frame).padStart(3, "0")}.png`));
-      }
-      await run(
-        ffmpeg,
-        [
-          "-y",
-          "-stream_loop", "-1", "-i",
-          join(dir, `cut-${kind === "intro" ? 0 : files.length - 1}.mp4`),
-          "-framerate", "30", "-i", join(dir, `${kind}-%03d.png`),
-          "-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
-          "-t", String(duration),
-          "-filter_complex",
-          `[0:v]setsar=1[film];[film][1:v]overlay=0:0:shortest=1[v]`,
-          "-map", "[v]", "-map", "2:a:0",
-          "-c:v",
-          "libx264",
-          "-preset",
-          "ultrafast",
-          "-crf",
-          "23",
-          "-pix_fmt",
-          "yuv420p",
-          "-c:a",
-          "aac",
-          "-ar",
-          "44100",
-          "-ac",
-          "2",
-          "-video_track_timescale",
-          "90000",
-          join(dir, `${kind}.mp4`),
-        ],
-        { timeout: 120000, maxBuffer: 4 * 1024 * 1024 },
-      );
-    }
     await writeFile(
       join(dir, "list.txt"),
-      [
-        "file 'intro.mp4'",
-        ...files.map((_, i) => `file 'cut-${i}.mp4'`),
-        "file 'outro.mp4'",
-      ].join("\n"),
+      files.map((_, i) => `file 'cut-${i}.mp4'`).join("\n"),
     );
     await run(
       ffmpeg,

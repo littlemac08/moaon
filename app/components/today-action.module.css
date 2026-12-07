@@ -1,0 +1,100 @@
+.card:global(.daily-heading) {
+  --routine-title-size: clamp(26px, 3vw, 36px);
+  display: block;
+  align-content: center;
+  color: #f8fbff;
+}
+
+.header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(110px, 14vw, 150px);
+  gap: clamp(12px, 2vw, 26px);
+  align-items: center;
+}
+
+.copy { min-width: 0; }
+.selection {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -8px 0 -4px;
+  color: #d4e3f6;
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.change, .action {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #f8fbff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.change > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 8px;
+  border: 1px solid #bdd6f16b;
+  border-radius: 20px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.change:hover > span, .change[aria-expanded="true"] > span { background: #ffffff16; }
+.card .copy h1, .card .timer { font-size: var(--routine-title-size); line-height: 1.25; }
+.card .copy h1 { margin: 0; overflow-wrap: anywhere; word-break: keep-all; }
+.card .goal {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  margin: 6px 0 0;
+  max-width: none;
+  color: #d4e3f6;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.goal span::before { content: "·"; margin-inline-end: 8px; }
+
+.mascot { position: relative; height: 0; pointer-events: none; }
+.mascot img { position: absolute; right: 0; width: 100%; transform: translateY(-47%) rotate(5deg); }
+
+.next {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 12px;
+  margin-top: 16px;
+  padding-top: 10px;
+  border-top: 1px solid #bdd6f13d;
+}
+.status { color: #e1ebf9; font-size: 13px; line-height: 1.5; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.timer {
+  gap: 4px .45em;
+  color: #f8fbff;
+  font-weight: 750;
+  letter-spacing: -.035em;
+  font-variant-numeric: tabular-nums;
+}
+.timer [role="timer"] { white-space: nowrap; }
+.action { gap: 5px; }
+.action:hover { text-decoration: underline; }
+.card button:focus-visible { outline: 2px solid #d2e7ff; outline-offset: 2px; }
+
+@media (max-width: 760px) {
+  .card:global(.daily-heading) { --routine-title-size: clamp(21px, 5.7vw, 26px); }
+  .header { grid-template-columns: minmax(0, 1fr) clamp(60px, 20vw, 85px); gap: 8px; }
+  .mascot { margin-right: -8px; }
+  .selection, .card .goal { font-size: 12px; }
+  .next { margin-top: 12px; }
+}
