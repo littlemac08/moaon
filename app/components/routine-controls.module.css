@@ -30,7 +30,6 @@
   font-size: 17px;
   font-weight: 750;
   letter-spacing: -.035em;
-  scroll-margin-block: 76px var(--dock-clearance, 120px);
   transition: background .18s ease, box-shadow .18s ease, transform .18s ease;
 }
 
@@ -76,10 +75,6 @@
 }
 .manual:hover:not(:disabled) { background: #e9f0f7; }
 
-@media (max-width: 760px) {
-  .controls { scroll-snap-align: end; }
-}
-
 @media (max-width: 540px) {
   .controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; }
   .controls[data-session="idle"] .launch, .manual { grid-column: 1 / -1; }
@@ -93,6 +88,27 @@
   .controls .launch { gap: 6px; padding-left: 16px; font-size: 16px; }
   .mark { width: 36px; height: 36px; }
   .secondary { padding-inline: 10px; }
+}
+
+@media (max-height: 900px) {
+  .controls { margin-block: 0; }
+}
+@media (max-height: 960px) and (max-width: 760px), (orientation: landscape) and (max-height: 620px) {
+  .controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 5px;
+  }
+  .controls[data-session="idle"] { grid-template-columns: minmax(0, 1fr) auto; }
+  .controls[data-session="idle"] .launch, .controls .manual { grid-column: auto; }
+  .controls .launch { min-height: 44px; padding: 4px 5px 4px 14px; font-size: 14px; }
+  .mark { width: 32px; height: 32px; }
+  .secondary, .manual { min-height: 44px; min-width: 0; gap: 4px; padding-inline: 7px; font-size: 12px; }
+}
+@media (max-height: 900px) and (max-width: 400px), (max-height: 540px) and (orientation: landscape) {
+  .controls:not([data-session="idle"]) .launch { padding-inline: 6px; justify-content: center; }
+  .controls:not([data-session="idle"]) .mark { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

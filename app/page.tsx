@@ -146,12 +146,11 @@ export default function Home() {
     return () => observer.disconnect();
   }, [tab]);
   useEffect(() => {
+    if (tab !== "history") return;
     const updateScrollTip = () => {
-      const lastPanel = document.getElementById(tab === "history" ? "history-records" : "focus-timer");
+      const lastPanel = document.getElementById("history-records");
       const pinnedBottom = historyBannerRef.current?.getBoundingClientRect().bottom ?? 0;
-      setShowScrollTip(!!lastPanel && (tab === "today"
-        ? lastPanel.getBoundingClientRect().bottom > window.innerHeight - 88
-        : tab === "history" && lastPanel.getBoundingClientRect().top > (window.innerHeight + pinnedBottom) / 2));
+      setShowScrollTip(!!lastPanel && lastPanel.getBoundingClientRect().top > (window.innerHeight + pinnedBottom) / 2);
     };
     updateScrollTip();
     window.addEventListener("scroll", updateScrollTip, { passive: true });
@@ -422,7 +421,6 @@ export default function Home() {
     requestAnimationFrame(() => {
       const control = launchRef.current;
       control?.focus({ preventScroll: true });
-      control?.scrollIntoView({ behavior: "instant", block: "nearest" });
     });
   }
   function rememberSelection(id: string) {
@@ -438,11 +436,6 @@ export default function Home() {
       return;
     }
     const at = Date.now();
-    const bounds = banner.getBoundingClientRect();
-    const stickyInset = Number.parseFloat(getComputedStyle(banner).scrollMarginTop) || 0;
-    if (bounds.top < stickyInset || bounds.bottom > window.innerHeight) {
-      banner.scrollIntoView({ block: "start", behavior: "instant" });
-    }
     setSessionView({ initialBounds: banner.getBoundingClientRect(), bannerState: timerState, bannerRecord: suggestedRecord });
     setPickerOpen(false);
     setToast("");
@@ -723,6 +716,15 @@ export default function Home() {
     timerId={timer?.routineId} open={pickerOpen} onOpenChange={togglePicker} opener={pickerOpener}
     encouragementEnabled={ready && tab === "today" && !fullscreenOpen && !modal && !toast}
     onChoose={selectMission} onCreate={() => openGoal(undefined, true)} />;
+  const todayStorageWarning = tab === "today" && storageProblem !== null;
+  const backupLabel = todayStorageWarning ? "저장 중지 · 데이터 관리" : "데이터 관리";
+  const storageWarning = storageProblem && <div className="storage-warning" role={tab === "today" ? undefined : "alert"}>
+    <strong>{storageProblem === "conflict" ? "다른 탭에서 기록이 변경됐어요" : "저장된 데이터를 확인할 수 없어요"}</strong>
+    <p>{storageProblem === "conflict" ? "이 탭의 변경 사항은 자동 저장을 멈췄어요. 필요하면 백업한 뒤 새로고침해 주세요." : "기존 데이터를 보호하기 위해 자동 저장을 멈췄어요. 백업 파일에서 복원할 수 있어요."}</p>
+    {tab !== "today" && <button type="button" onClick={() => setModal("backup")}>데이터 관리</button>}
+    {storageProblem === "invalid" && lastStored.current !== null && <button type="button" onClick={downloadRawStorage}>원본 파일 저장</button>}
+    <button type="button" onClick={() => window.location.reload()}>새로고침</button>
+  </div>;
   return (
     <div className="app-shell">
       <aside className="sidebar" inert={fullscreenOpen}>
@@ -764,10 +766,15 @@ export default function Home() {
           </section>
         </div>
       </aside>
-      <main inert={fullscreenOpen}>
+      <main className={tab === "today" ? "today-page" : undefined} inert={fullscreenOpen}>
         <header className={`topbar ${tab === "today" ? "today-topbar" : tab === "history" || momentStep === 0 ? historyStyles.topbar : ""}`}>
-          <button className="backup-link" type="button" aria-label="데이터 관리" title="데이터 관리" aria-haspopup="dialog"
-            onClick={() => setModal("backup")}><Settings2 size={17} aria-hidden="true" /><span>데이터 관리</span></button>
+          <button className="backup-link" type="button" aria-label={backupLabel} title={backupLabel} aria-haspopup="dialog"
+            data-storage-warning={todayStorageWarning || undefined} onClick={() => setModal("backup")}>
+            <Settings2 size={17} aria-hidden="true" /><span>{todayStorageWarning ? "저장 중지" : "데이터 관리"}</span>
+          </button>
+          {tab === "today" && <span className="storage-announcement" role="alert">
+            {todayStorageWarning && "자동 저장이 중지됐어요. 데이터 관리에서 확인해 주세요."}
+          </span>}
           <time className="topbar-date" dateTime={ready ? todayKey : undefined}>
             {ready ? new Date(now).toLocaleDateString("ko-KR", { month: "long", day: "numeric", weekday: "long" }) : "오늘"}
           </time>
@@ -776,62 +783,62 @@ export default function Home() {
             <ListChecks size={17} aria-hidden="true" /><span>루틴 관리</span>
           </button>}
         </header>
-        {storageProblem && <div className="storage-warning" role="alert"><strong>{storageProblem === "conflict" ? "다른 탭에서 기록이 변경됐어요" : "저장된 데이터를 확인할 수 없어요"}</strong><p>{storageProblem === "conflict" ? "이 탭의 변경 사항은 자동 저장을 멈췄어요. 필요하면 백업한 뒤 새로고침해 주세요." : "기존 데이터를 보호하기 위해 자동 저장을 멈췄어요. 백업 파일에서 복원할 수 있어요."}</p><button type="button" onClick={() => setModal("backup")}>데이터 관리</button>{storageProblem === "invalid" && lastStored.current !== null && <button type="button" onClick={downloadRawStorage}>원본 파일 저장</button>}<button type="button" onClick={() => window.location.reload()}>새로고침</button></div>}
+        {tab !== "today" && storageWarning}
         <div ref={pageContentRef} className={tab === "history" ? `page-content ${historyStyles.content}` : "page-content"}>
           {tab === "moments" && momentStep === 0 && <div className={historyStyles.bannerFrame}><PageHeading /></div>}
           {tab === "today" && (
             <>
-              {ready && <TodayAction routine={focus} bannerRef={bannerRef}
-                pickerOpen={pickerOpen} onChange={button => togglePicker(true, button)}
-                timerState={sessionView && !sessionView.closing ? sessionView.bannerState : timerState} elapsed={time(elapsed)}
-                record={sessionView && !sessionView.closing ? sessionView.bannerRecord : suggestedRecord}
-                today={todayKey} practicedDays={practicedDays} momentLabel={momentActionLabel}
-                onMoment={() => suggestedRecord && openRecordMoment(suggestedRecord)} />}
-              <div className="week-strip" role="group" aria-label="이번 주 날짜">
-                <div className="week-days">
-                  {days.map((d) => {
-                    const key = dateKey(d);
-                    const done = logs.some((l) => l.date === key);
-                    const future = key > todayKey;
-                    const dayProgress = !future && done && goal > 0
-                      ? Math.min(100, Math.floor(weeklySeconds(logs, key, undefined, true) / (goal * 60) * 100))
-                      : 0;
-                    const dayLabel = [
-                      `${d.getMonth() + 1}월 ${d.getDate()}일`,
-                      key === todayKey && "오늘",
-                      future ? "예정" : done ? "기록 있음" : "기록 없음",
-                      done && !future && (goal ? `주간 목표 ${dayProgress}% 달성` : "목표 미설정"),
-                    ].filter(Boolean).join(", ");
-                    return (
-                      <button
-                        type="button"
-                        key={key}
-                        className={`day ${selected === key ? "selected" : ""} ${key === todayKey ? "is-today" : ""} ${key < todayKey ? "is-past" : ""}`}
-                        disabled={future}
-                        onClick={() => setSelected(key)}
-                        aria-label={dayLabel}
-                        aria-current={key === todayKey ? "date" : undefined}
-                        aria-pressed={selected === key}
-                      >
-                        <span>
-                          {d.toLocaleDateString("ko-KR", { weekday: "short" })}
-                        </span>
-                        <span className="day-number">
-                          <CalendarGhost progress={dayProgress} />
-                          <strong>{d.getDate()}</strong>
-                        </span>
-                      </button>
-                    );
-                  })}
+              <div className="today-overview">
+                {ready && <TodayAction routine={focus} bannerRef={bannerRef}
+                  pickerOpen={pickerOpen} onChange={button => togglePicker(true, button)}
+                  timerState={sessionView && !sessionView.closing ? sessionView.bannerState : timerState} elapsed={time(elapsed)}
+                  record={sessionView && !sessionView.closing ? sessionView.bannerRecord : suggestedRecord}
+                  today={todayKey} practicedDays={practicedDays} momentLabel={momentActionLabel}
+                  onMoment={() => suggestedRecord && openRecordMoment(suggestedRecord)} />}
+                <div className="week-strip" role="group" aria-label="이번 주 날짜">
+                  <div className="week-days">
+                    {days.map((d) => {
+                      const key = dateKey(d);
+                      const done = logs.some((l) => l.date === key);
+                      const future = key > todayKey;
+                      const dayProgress = !future && done && goal > 0
+                        ? Math.min(100, Math.floor(weeklySeconds(logs, key, undefined, true) / (goal * 60) * 100))
+                        : 0;
+                      const dayLabel = [
+                        `${d.getMonth() + 1}월 ${d.getDate()}일`,
+                        key === todayKey && "오늘",
+                        future ? "예정" : done ? "기록 있음" : "기록 없음",
+                        done && !future && (goal ? `주간 목표 ${dayProgress}% 달성` : "목표 미설정"),
+                      ].filter(Boolean).join(", ");
+                      return (
+                        <button
+                          type="button"
+                          key={key}
+                          className={`day ${selected === key ? "selected" : ""} ${key === todayKey ? "is-today" : ""} ${key < todayKey ? "is-past" : ""}`}
+                          disabled={future}
+                          onClick={() => setSelected(key)}
+                          aria-label={dayLabel}
+                          aria-current={key === todayKey ? "date" : undefined}
+                          aria-pressed={selected === key}
+                        >
+                          <span>
+                            {d.toLocaleDateString("ko-KR", { weekday: "short" })}
+                          </span>
+                          <span className="day-number">
+                            <CalendarGhost progress={dayProgress} />
+                            <strong>{d.getDate()}</strong>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
-              <div className="dashboard">
-                <div className="main-column">
-                  <WeeklySummary routines={weekCards} total={total} goal={goal} progress={progress} week={currentWeek} />
-                  <RoutineControls state={timerState} ready={ready && !!focus} canRecord={ready && routines.length > 0}
-                    hasWholeSecond={elapsed >= 1} launchRef={launchRef} onLaunch={launchSession}
-                    onStop={() => setTimerRunning(false)} onFinish={finishPausedSession} onManual={() => openManual()} />
-                </div>
+              <div className="today-tracking">
+                <WeeklySummary routines={weekCards} total={total} goal={goal} progress={progress} week={currentWeek} />
+                <RoutineControls state={timerState} ready={ready && !!focus} canRecord={ready && routines.length > 0}
+                  hasWholeSecond={elapsed >= 1} launchRef={launchRef} onLaunch={launchSession}
+                  onStop={() => setTimerRunning(false)} onFinish={finishPausedSession} onManual={() => openManual()} />
               </div>
             </>
           )}
@@ -1207,8 +1214,8 @@ export default function Home() {
         initialBounds={sessionView.initialBounds} bannerRef={bannerRef} closing={!!sessionView.closing}
         closeRef={fullscreenCloseRef} onClose={closeSession} onClosed={finishSessionClose}
         onToggle={() => setTimerRunning(!timer?.started)} onSave={saveTimer} />}
-      {(tab === "today" || tab === "history") && !modal && !fullscreenOpen && (
-        <div className={`scroll-tip ${tab === "history" ? historyStyles.scrollHint : ""} ${showScrollTip ? "is-visible" : ""}`} aria-hidden="true">
+      {tab === "history" && !modal && !fullscreenOpen && (
+        <div className={`scroll-tip ${historyStyles.scrollHint} ${showScrollTip ? "is-visible" : ""}`} aria-hidden="true">
           <svg viewBox="0 0 24 24" width="24" height="24" fill="none" aria-hidden="true">
             <path d="M7 7l5 5 5-5M7 12l5 5 5-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
@@ -1282,6 +1289,7 @@ export default function Home() {
             </ul> : <p className="subtle">아직 등록한 루틴이 없어요.</p>}
             <button type="button" className="primary" onClick={() => openGoal()}><Plus size={17} /> 루틴 추가</button>
           </div> : modal === "backup" ? <div className="backup-panel">
+            {todayStorageWarning && storageWarning}
             <p>루틴과 기록은 이 기기에만 저장돼요. 브라우저 데이터를 지우거나 기기를 바꾸기 전에 백업해 주세요.</p>
             <button type="button" className="primary" onClick={downloadBackup}><Download size={18} /> 백업 파일 저장</button>
             <button type="button" className="backup-restore" onClick={() => backupRef.current?.click()}>백업 파일에서 복원</button>

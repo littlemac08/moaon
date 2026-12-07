@@ -1,6 +1,7 @@
 .summary:global(.summary-card) {
   display: block;
   container: weekly-summary / inline-size;
+  position: relative;
   min-height: 0;
   padding: 0;
   border: 0;
@@ -79,7 +80,7 @@
 .routine[data-color="purple"] { --accent: #7f6ba0; --tint: #efebf6; }
 .icon { grid-row: 1 / 4; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 11px; background: var(--tint); color: var(--accent); }
 .routine h3, .time, .track { grid-column: 2; min-width: 0; }
-.routine h3 { margin: 0; overflow-wrap: anywhere; word-break: keep-all; font-size: 13px; line-height: 1.35; font-weight: 650; color: #2b435f; }
+.routine h3 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 1.35; font-weight: 650; color: #2b435f; }
 .time { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; line-height: 1.35; overflow-wrap: anywhere; }
 .time strong { color: #334f70; font-size: 13px; font-weight: 700; }
 .time span { color: #596e84; font-size: 11px; }
@@ -128,4 +129,42 @@
 @container weekly-summary (min-width: 680px) {
   .heading { margin-bottom: 12px; }
   .summary .heading h2 { font-size: 19px; }
+}
+
+@container today-content (max-height: 616px) {
+  @container weekly-summary (max-width: 619px) {
+    .layout { --achievement-width: clamp(84px, 30%, 136px); grid-template-columns: minmax(0, 1fr) var(--achievement-width); gap: 6px; }
+    .heading { margin-bottom: 5px; }
+    .summary .heading h2 { font-size: 15px; }
+    .routines { gap: 3px; }
+    .routine { grid-template-columns: 24px minmax(0, 1fr); gap: 0 6px; padding: 3px 6px; border-radius: 9px; }
+    .icon { grid-area: 1 / 1 / 3 / 2; width: 24px; height: 24px; border-radius: 7px; }
+    .icon svg { width: 14px; height: 14px; }
+    .routine h3 { grid-row: 1; font-size: 12px; line-height: 1.25; }
+    .time { grid-row: 2; flex-wrap: nowrap; gap: 4px; line-height: 1.2; white-space: nowrap; }
+    .time strong { font-size: 11px; }
+    .time span { font-size: 10px; }
+    .track { grid-area: 1 / 1 / 3 / 2; align-self: end; height: 2px; margin: 0; }
+    .achievement { min-height: 0; padding: 2px 0; }
+    .ghost { width: min(100%, 80px); }
+    .percent, .achievement[data-complete] .percent { margin-top: -12px; font-size: 34px; }
+    .heading:has(+ .layout .pager) { padding-inline-end: 84px; }
+    .pager { position: absolute; inset-inline-end: 0; top: 0; gap: 0; }
+    .pager button { width: 27px; height: 24px; }
+  }
+  @container weekly-summary (max-width: 360px) {
+    .heading:has(+ .layout .pager) { padding-inline-end: 57px; }
+    .pager [role="status"] { min-width: 0; }
+    .pager [role="status"] > [aria-hidden="true"] { display: none; }
+  }
+}
+
+@media (orientation: landscape) and (max-height: 440px) {
+  @container weekly-summary (max-width: 619px) {
+    .heading { margin-bottom: 3px; }
+    .summary .heading h2 { font-size: 14px; line-height: 1.25; }
+    .routines { gap: 2px; }
+    .routine { padding-block: 1px; }
+    .achievement .ghost { max-width: 66px; }
+  }
 }

@@ -24,6 +24,7 @@ function savedDuration(seconds: number) {
 
 export function TodayAction({ bannerRef, routine, timerState, elapsed, record, today, practicedDays, momentLabel, pickerOpen, onChange, onMoment }: Props) {
   const recordDay = record && (record.date === today ? "오늘" : `${Number(record.date.slice(5, 7))}월 ${Number(record.date.slice(8))}일`);
+  const recordLabel = record && `${recordDay} · ${record.name} ${savedDuration(record.seconds)} 기록`;
 
   return <section ref={bannerRef} className={`page-heading duck-hero daily-heading today-action ${styles.card}`} aria-labelledby="today-action-title">
     <header className={styles.header}>
@@ -35,7 +36,7 @@ export function TodayAction({ bannerRef, routine, timerState, elapsed, record, t
             <span>{routine ? "변경" : "루틴 추가"}<ChevronDown size={13} aria-hidden="true" /></span>
           </button>
         </div>
-        <h1 id="today-action-title">{routine?.name ?? "아직 등록된 루틴이 없어요"}</h1>
+        <h1 id="today-action-title" title={routine?.name}>{routine?.name ?? "아직 등록된 루틴이 없어요"}</h1>
         {routine && <p className={styles.goal}>주간 목표 {routine.minutes}분{practicedDays > 0 && <span>이번 주 {practicedDays}일 실천</span>}</p>}
       </div>
       <span className={styles.mascot} aria-hidden="true"><img src="/yuri-app-mark.svg" alt="" /></span>
@@ -43,8 +44,8 @@ export function TodayAction({ bannerRef, routine, timerState, elapsed, record, t
     {timerState ? <div className={`${styles.next} ${styles.timer}`}>
       <span>{timerState === "running" ? "집중 중" : "잠시 쉬는 중"}</span>
       <span role="timer" aria-label={`집중 시간 ${elapsed}`}>{elapsed}</span>
-    </div> : record && <div className={styles.next}>
-      <span className={styles.status}>{recordDay} · {record.name} {savedDuration(record.seconds)} 기록</span>
+    </div> : recordLabel && <div className={styles.next}>
+      <span className={styles.status} title={recordLabel}>{recordLabel}</span>
       <button type="button" className={styles.action} onClick={onMoment}>{momentLabel}<ArrowRight size={15} aria-hidden="true" /></button>
     </div>}
   </section>;

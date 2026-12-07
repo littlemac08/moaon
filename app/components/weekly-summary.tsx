@@ -26,7 +26,7 @@ function RoutineCard({ routine }: { routine: Routine }) {
   const percent = routine.minutes ? Math.min(100, routine.seconds / (routine.minutes * 60) * 100) : 0;
   return <li className={styles.routine} data-color={routine.color}>
     <span className={styles.icon} aria-hidden="true"><Icon size={17} strokeWidth={1.8} /></span>
-    <h3>{routine.name}</h3>
+    <h3 title={routine.name}>{routine.name}</h3>
     <div className={styles.time}><strong>{duration(routine.seconds)}</strong><span>{routine.minutes === null ? "이전 루틴" : `목표 ${routine.minutes}분`}</span></div>
     {routine.minutes !== null && <span className={styles.track} aria-hidden="true"><i style={{ width: `${percent}%` }} /></span>}
   </li>;
