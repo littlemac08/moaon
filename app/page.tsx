@@ -107,7 +107,7 @@ function weeksOfYear(year: number) {
   return result;
 }
 function PageHeading({ history = false }: { history?: boolean }) {
-  return <div className={history ? `page-heading duck-hero ${historyStyles.banner}` : "page-heading duck-hero"}>
+  return <div className={`page-heading duck-hero ${historyStyles.banner}`}>
     <div>
       <div className="eyebrow">{history ? "기록" : "모먼트"}</div>
       <h1>
@@ -160,9 +160,6 @@ export default function Home() {
       window.removeEventListener("scroll", updateScrollTip);
       window.removeEventListener("resize", updateScrollTip);
     };
-  }, [tab]);
-  useEffect(() => {
-    window.scrollTo({ top: 0, behavior: "instant" });
   }, [tab]);
   useEffect(() => {
     if (!fullscreenOpen) return;
@@ -241,6 +238,12 @@ export default function Home() {
   const [preview, setPreview] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const pageContentRef = useRef<HTMLDivElement>(null);
+  const scrollPageToTop = useCallback(() => {
+    pageContentRef.current?.scrollTo({ top: 0, behavior: "instant" });
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, []);
+  useLayoutEffect(scrollPageToTop, [scrollPageToTop, tab, momentStep]);
   useEffect(() => {
     if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -410,6 +413,7 @@ export default function Home() {
     }
     if (fullscreenOpen) return;
     rememberSelection(id);
+    if (tab !== "today") return;
     if (pickerOpener.current?.isConnected) {
       const button = pickerOpener.current;
       requestAnimationFrame(() => button.focus({ preventScroll: true }));
@@ -478,6 +482,7 @@ export default function Home() {
       setMomentStep(0);
     }
     setToast("");
+    setPickerOpen(false);
     setTab("moments");
   }
   function saveTimer() {
@@ -609,7 +614,6 @@ export default function Home() {
   function enterMomentStep(step: 0 | 1) {
     setPreview(null);
     setMomentStep(step);
-    window.scrollTo({ top: 0, behavior: "instant" });
   }
 
   function assembleParts() {
@@ -712,7 +716,7 @@ export default function Home() {
   function navigateTo(id: string) {
     setPickerOpen(false);
     if (id === "today") setSelected(dateKey());
-    if (id === tab) window.scrollTo({ top: 0, behavior: "instant" });
+    if (id === tab) scrollPageToTop();
     else setTab(id);
   }
   const routinePicker = <RoutinePicker progress={progress} routines={routines} selectedId={focus?.id}
@@ -761,7 +765,7 @@ export default function Home() {
         </div>
       </aside>
       <main inert={fullscreenOpen}>
-        <header className={`topbar ${tab === "today" ? "today-topbar" : tab === "history" ? historyStyles.topbar : ""}`}>
+        <header className={`topbar ${tab === "today" ? "today-topbar" : tab === "history" || momentStep === 0 ? historyStyles.topbar : ""}`}>
           <button className="backup-link" type="button" aria-label="데이터 관리" title="데이터 관리" aria-haspopup="dialog"
             onClick={() => setModal("backup")}><Settings2 size={17} aria-hidden="true" /><span>데이터 관리</span></button>
           <time className="topbar-date" dateTime={ready ? todayKey : undefined}>
@@ -773,8 +777,8 @@ export default function Home() {
           </button>}
         </header>
         {storageProblem && <div className="storage-warning" role="alert"><strong>{storageProblem === "conflict" ? "다른 탭에서 기록이 변경됐어요" : "저장된 데이터를 확인할 수 없어요"}</strong><p>{storageProblem === "conflict" ? "이 탭의 변경 사항은 자동 저장을 멈췄어요. 필요하면 백업한 뒤 새로고침해 주세요." : "기존 데이터를 보호하기 위해 자동 저장을 멈췄어요. 백업 파일에서 복원할 수 있어요."}</p><button type="button" onClick={() => setModal("backup")}>데이터 관리</button>{storageProblem === "invalid" && lastStored.current !== null && <button type="button" onClick={downloadRawStorage}>원본 파일 저장</button>}<button type="button" onClick={() => window.location.reload()}>새로고침</button></div>}
-        <div className={tab === "history" ? `page-content ${historyStyles.content}` : "page-content"}>
-          {tab === "moments" && momentStep === 0 && <PageHeading />}
+        <div ref={pageContentRef} className={tab === "history" ? `page-content ${historyStyles.content}` : "page-content"}>
+          {tab === "moments" && momentStep === 0 && <div className={historyStyles.bannerFrame}><PageHeading /></div>}
           {tab === "today" && (
             <>
               {ready && <TodayAction routine={focus} bannerRef={bannerRef}
@@ -833,7 +837,7 @@ export default function Home() {
           )}
           {tab === "history" && (
             <div className={`history-layout ${historyStyles.history}`}>
-              <div ref={historyBannerRef} className={historyStyles.pinned}>
+              <div ref={historyBannerRef} className={`${historyStyles.bannerFrame} ${historyStyles.pinned}`}>
                 <PageHeading history />
               </div>
               <div className={historyStyles.overview}>
@@ -933,7 +937,7 @@ export default function Home() {
             <div className={`moments-layout moment-step-${momentStep}`}>
               <input ref={fileRef} type="file" accept="video/*" multiple hidden onChange={(e) => addFiles(e.target.files)} />
               {momentStep > 0 && <div className="moment-step-header">
-                <button type="button" className="moment-step-back" aria-label="이전 단계" disabled={busy} onClick={() => { setMomentStep(momentStep === 3 ? 2 : momentStep === 2 ? 1 : 0); window.scrollTo({ top: 0, behavior: "instant" }); }}><ChevronLeft size={20} /></button>
+                <button type="button" className="moment-step-back" aria-label="이전 단계" disabled={busy} onClick={() => setMomentStep(momentStep === 3 ? 2 : momentStep === 2 ? 1 : 0)}><ChevronLeft size={20} /></button>
                 <div><span>모먼트 만들기 · {momentStep} / 3</span><h1>{momentStep === 1 ? "장면을 정리해요" : momentStep === 2 ? "영상에 분위기를 더해요" : "영상을 완성해요"}</h1></div>
               </div>}
               {momentStep !== 3 && <div className="moments-main">
@@ -992,7 +996,7 @@ export default function Home() {
                   <p className="design-note">
                     {clips.length ? "추가한 영상의 선택 구간을 순서대로 보여줘요. 미리보기는 소리 없이 재생돼요. 완성 영상에는 음소거를 선택하지 않으면 원본 소리가 포함됩니다." : "영상을 추가하면 선택한 컷으로 미리 볼 수 있어요. 지금은 임시 장면을 보여줍니다."}
                   </p>
-                  <button type="button" className="primary moment-next moment-design-next" disabled={!clips.length || busy || invalidCuts || exportSeconds > 60} onClick={() => { setMomentStep(3); window.scrollTo({ top: 0, behavior: "instant" }); }}>다음 <ArrowRight size={17} /></button>
+                  <button type="button" className="primary moment-next moment-design-next" disabled={!clips.length || busy || invalidCuts || exportSeconds > 60} onClick={() => setMomentStep(3)}>다음 <ArrowRight size={17} /></button>
                 </section>}
                 {momentStep === 1 && (
                   <section className="card clip-list">
@@ -1108,7 +1112,7 @@ export default function Home() {
                       </div>
                     ))}
                     <button type="button" className="moment-add-more" disabled={busy || loadingClips} onClick={() => enterMomentStep(0)}><Plus size={17} /> 루틴별 소스 관리</button>
-                    <div className="moment-step-footer"><span>선택 {exportSeconds.toFixed(1)}초 / 60초 · {exportSeconds > 60 ? `${(exportSeconds - 60).toFixed(1)}초 줄여주세요` : `${Math.max(0, 60 - exportSeconds).toFixed(1)}초 남음`}</span><button type="button" className="primary moment-next" disabled={!clips.length || busy || loadingClips || invalidCuts || exportSeconds > 60} onClick={() => { setMomentStep(2); window.scrollTo({ top: 0, behavior: "instant" }); }}>다음 <ArrowRight size={17} /></button></div>
+                    <div className="moment-step-footer"><span>선택 {exportSeconds.toFixed(1)}초 / 60초 · {exportSeconds > 60 ? `${(exportSeconds - 60).toFixed(1)}초 줄여주세요` : `${Math.max(0, 60 - exportSeconds).toFixed(1)}초 남음`}</span><button type="button" className="primary moment-next" disabled={!clips.length || busy || loadingClips || invalidCuts || exportSeconds > 60} onClick={() => setMomentStep(2)}>다음 <ArrowRight size={17} /></button></div>
                     {(invalidCuts || exportSeconds > 60) && <p className="moment-step-error">{invalidCuts ? "각 컷의 시작과 끝 구간을 확인해주세요." : "선택한 영상은 합계 60초까지 담을 수 있어요."}</p>}
                   </section>
                 )}
@@ -1210,7 +1214,7 @@ export default function Home() {
           </svg>
         </div>
       )}
-      <div className={tab === "today" ? "home-dock" : undefined} inert={fullscreenOpen}>
+      <div className="app-dock" inert={fullscreenOpen}>
         <nav className="mobile-nav" aria-label="주 메뉴">
           {nav.map((n) => (
             <button
@@ -1225,7 +1229,7 @@ export default function Home() {
             </button>
           ))}
         </nav>
-        {tab === "today" && !fullscreenOpen && routinePicker}
+        {!fullscreenOpen && <div className="dock-ghost" inert={tab !== "today"}>{routinePicker}</div>}
       </div>
       <dialog
         ref={dialogRef}
