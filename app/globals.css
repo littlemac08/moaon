@@ -5453,6 +5453,8 @@ html:has(.today-page), body:has(.today-page) {
   min-width: 0;
 }
 .today-overview > *, .today-tracking > [data-session] { margin-block: 0; }
+.today-overview .week-strip { padding: 12px clamp(14px, 5%, 24px); }
+.today-overview .day { padding-block: 12px; }
 .today-page .home-caption[hidden] { display: block; visibility: hidden; }
 
 @media (max-width: 760px) {
@@ -5468,8 +5470,12 @@ html:has(.today-page), body:has(.today-page) {
     height: calc(clamp(44px, 6.6dvh - 4px, 54px) + env(safe-area-inset-top, 0px));
     padding-top: env(safe-area-inset-top, 0px);
   }
-  .today-overview .week-strip { padding-block: 3px; }
-  .today-overview .day { min-height: 44px; padding-block: 0; gap: 0; }
+  .today-overview .week-strip {
+    --week-inset: clamp(4px, 3cqh - 7px, 12px);
+    --day-inset: min(7px, var(--week-inset) - 2px);
+    padding-block: calc(var(--week-inset) - var(--day-inset));
+  }
+  .today-overview .day { min-height: 44px; padding-block: var(--day-inset); gap: 2px; }
   .today-overview .day-number { height: clamp(32px, 5dvh - 3px, 40px); }
   .today-overview .day-number .calendar-date-ghost {
     width: min(100%, 38px);
@@ -5477,6 +5483,9 @@ html:has(.today-page), body:has(.today-page) {
     left: 50%;
     translate: -50% 0;
   }
+}
+@media (max-width: 400px) {
+  .today-overview .week-days { gap: 1px; }
 }
 @media (orientation: landscape) and (max-height: 620px), (min-width: 761px) and (max-height: 700px) {
   .today-page .page-content {
