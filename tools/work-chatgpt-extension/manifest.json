@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "모아온 Work · ChatGPT",
+  "description": "ChatGPT 웹에서 요청을 보낸 뒤 응답 생성이 끝날 때까지의 시간을 모아온 Work에 기록합니다.",
+  "version": "1.2.0",
+  "minimum_chrome_version": "120",
+  "permissions": ["storage", "alarms"],
+  "host_permissions": ["https://chatgpt.com/*", "http://127.0.0.1/*"],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src http://127.0.0.1:43123"
+  },
+  "background": { "service_worker": "worker.js" },
+  "action": { "default_popup": "popup.html", "default_title": "모아온 Work" },
+  "content_scripts": [
+    {
+      "matches": ["https://chatgpt.com/*"],
+      "js": ["monitor.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

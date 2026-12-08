@@ -8,7 +8,7 @@ type Props = {
   elapsedLabel: string;
   running: boolean;
   canSave: boolean;
-  routinePicker: ReactNode;
+  navigation: ReactNode;
   bannerRef: RefObject<HTMLElement | null>;
   initialBounds: DOMRectReadOnly;
   closing: boolean;
@@ -57,7 +57,7 @@ function headingAtBanner(banner: HTMLElement, heading: HTMLHeadingElement) {
 }
 
 export function FocusSession({
-  routineName, elapsedLabel, running, canSave, routinePicker, bannerRef, initialBounds,
+  routineName, elapsedLabel, running, canSave, navigation, bannerRef, initialBounds,
   closing, onClosed, closeRef, onClose, onToggle, onSave,
 }: Props) {
   const screenRef = useRef<HTMLDivElement>(null);
@@ -172,6 +172,6 @@ export function FocusSession({
         </button>
       </div>
     </div>
-    <div className={styles.ghost}>{routinePicker}</div>
+    {navigation}
   </div>;
 }

@@ -118,14 +118,9 @@
 .save { border: 1px solid #c1d7ef70; color: #eef5ff; background: transparent; }
 .screen button:focus-visible { outline: 2px solid #bedcfe; outline-offset: 3px; }
 
-.ghost {
-  place-self: end;
-  margin: 0 var(--dock-gap) var(--dock-gap) 0;
-}
-
 @media (max-height: 440px) {
   .screen:global(.fullscreen-focus) { grid-template-rows: minmax(50px, 1fr) auto minmax(50px, 1fr); }
   .close { margin: 5px 12px; }
   .clock { margin: 12px auto 16px; }
-  .ghost { --routine-picker-size: 76px; }
+
 }

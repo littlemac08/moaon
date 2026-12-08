@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>모아온 Work</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <main>
+    <h1>ChatGPT 작업 기록</h1>
+    <p class="intro">응답 생성 시간을 이 컴퓨터의 모아온 Work에 보냅니다. 대화 내용은 수집하지 않아요.</p>
+    <form id="settings">
+      <label>연결 키<input id="key" type="password" maxlength="512" placeholder="연결기에 표시된 키" autocomplete="off" spellcheck="false"></label>
+      <label>작업 이름 <small>선택</small><input id="title" type="text" maxlength="100" placeholder="ChatGPT 웹 작업"></label>
+      <label class="switch"><input id="enabled" type="checkbox">자동 기록 켜기</label>
+      <button type="submit">설정 저장</button>
+    </form>
+    <section aria-label="전송 상태">
+      <p id="activity" role="status"></p>
+      <p id="feedback" role="alert"></p>
+      <button id="retry" type="button" hidden>대기 기록 다시 전송</button>
+    </section>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -16,6 +16,9 @@ assert.equal(manifest.start_url, "/");
 assert.equal(manifest.display, "standalone");
 for (const icon of manifest.icons) assert.ok((await stat(join(output, icon.src))).size > 0);
 assert.ok((await stat(join(output, "icon-180.png"))).size > 0);
+for (const name of ["moaon-work.mjs", "moaon-hooks.mjs", "moaon-chatgpt.zip", "moaon-desktop.mjs"]) {
+  assert.deepEqual(await readFile(join(output, "work", name)), await readFile(join(root, "public/work", name)));
+}
 const core = dirname(require.resolve("@ffmpeg/core"));
 assert.deepEqual(await readFile(join(output, "ffmpeg/core.js")), await readFile(join(core, "ffmpeg-core.js")));
 const parts = await Promise.all(["aa", "ab", "ac", "ad"].map(suffix => readFile(join(output, `ffmpeg/core.wasm.part-${suffix}`))));

@@ -1,0 +1,12 @@
+.share { margin: 0 7px 9px; color: #765b50; font-size: 12px; }
+.share strong { color: #843f32; font-variant-numeric: tabular-nums; }
+.picker .choice { color: #614238; }
+.choice .icon { color: #8a5142; background: #f5e9e2; }
+.picker .choice[aria-pressed="true"] { color: #853b30; border-color: #e4c1b3; background: #fbede5; }
+.picker .choice[aria-pressed="true"] .icon { color: #843f32; background: #f2d4c5; }
+.picker button:focus-visible { outline-color: #a35040; }
+.empty { margin: 9px 7px 7px; color: #765b50; font-size: 13px; line-height: 1.5; word-break: keep-all; }
+
+@media (hover: hover) {
+  .picker .choice:not(:disabled):hover { background: #f9eee7; }
+}

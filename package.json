@@ -12,6 +12,7 @@
     "prebuild": "node scripts/prepare-browser-assets.mjs",
     "build:sites": "node scripts/build-sites.mjs",
     "check:browser": "node scripts/check-browser-export.mjs && node scripts/check-moment-parts.mjs && node scripts/check-video-metadata.mjs",
+    "check:work": "node scripts/check-work-activity.mjs && node scripts/check-work-bridge.mjs && node scripts/check-work-hooks.mjs && node scripts/check-work-chatgpt.mjs && node scripts/check-work-desktop.mjs && node scripts/check-work-desktop-title.mjs",
     "check:sites": "node scripts/check-sites.mjs"
   },
   "keywords": [],

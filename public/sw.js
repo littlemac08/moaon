@@ -8,7 +8,7 @@ self.addEventListener('install', (event) => {
     const html = await response.clone().text();
     await cache.put('/', response);
     const assets = [...html.matchAll(/(?:src|href)="(\/_next\/static\/[^"?]+(?:\?[^\"]*)?)"/g)].map((match) => match[1]);
-    await Promise.all([...new Set([...assets, '/yuri-app-mark.svg', '/manifest.webmanifest'])].map(async (url) => {
+    await Promise.all([...new Set([...assets, '/yuri-app-mark.svg', '/yuri-briefing.webp', '/manifest.webmanifest'])].map(async (url) => {
       try { const result = await fetch(url); if (result.ok) await cache.put(url, result); } catch {}
     }));
   })());

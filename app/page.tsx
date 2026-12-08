@@ -3,6 +3,7 @@ import { momentThemes } from "../lib/moment-design.mjs";
 import { weekRange, weeklySeconds } from "../lib/weekly.mjs";
 import { planMomentTimeline } from "../lib/moment-timeline.mjs";
 import { Duck } from "./components/duck";
+import { GhostNavigation, type GhostView } from "./components/ghost-navigation";
 import { RoutinePicker } from "./components/routine-picker";
 import { RoutineControls } from "./components/routine-controls";
 import { FocusSession } from "./components/focus-session";
@@ -15,6 +16,10 @@ import { MomentSources, type SourcePart } from "./components/moment-sources";
 import { addMomentSources, arrangeMomentParts } from "../lib/moment-parts";
 import { MomentPreview } from "./components/moment-preview";
 import { TodayAction } from "./components/today-action";
+import { WorkSpace, type WorkPanel } from "./components/work-space";
+import { UnifiedHome } from "./components/unified-home";
+import { YuriGuide } from "./components/yuri-guide";
+import { useWorkConnection } from "./components/use-work-connection";
 import { WeeklySummary } from "./components/weekly-summary";
 import { readVideoDuration } from "../lib/video-metadata.mjs";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -30,6 +35,8 @@ import {
   Check,
   LayoutGrid,
   BarChart3,
+  Plug,
+  MessagesSquare,
   Film,
   X,
   Download,
@@ -125,8 +132,28 @@ function PageHeading({ history = false }: { history?: boolean }) {
   </div>;
 }
 
+const guideSeenKey = "moaon-yuri-guide-v1";
+
+function resolveScreen(locationHash: string) {
+  const hash = locationHash.replace(/^#routine(?=\/|$)/, "#life");
+  const chatPrefix = "#work/chat/";
+  const isChat = hash.startsWith(chatPrefix);
+  const workMode = ["#work", "#work/tasks", "#work/agents"].includes(hash) || isChat;
+  const lifeMode = ["#life", "#life/history", "#life/moments"].includes(hash);
+  const workPanel: WorkPanel = hash === "#work/agents" ? "agents" : hash === "#work/tasks" || isChat ? "tasks" : "activity";
+  let workChat = "";
+  if (isChat) {
+    try { workChat = decodeURIComponent(hash.slice(chatPrefix.length)); }
+    catch { /* A malformed deep link can still open the task list. */ }
+  }
+  const tab = hash === "#life/history" ? "history" : hash === "#life/moments" ? "moments" : "today";
+  return { route: lifeMode || workMode ? hash : "#home", homeMode: !lifeMode && !workMode, workMode, workPanel, workChat, tab };
+}
+
 export default function Home() {
-  const [tab, setTab] = useState("today");
+  const [hash, setHash] = useState("");
+  const { route, homeMode, workMode, workPanel, workChat, tab } = useMemo(() => resolveScreen(hash), [hash]);
+  const [workDock, setWorkDock] = useState<HTMLDivElement | null>(null);
   const [sessionView, setSessionView] = useState<SessionView | null>(null);
   const fullscreenOpen = sessionView !== null;
   const bannerRef = useRef<HTMLElement>(null);
@@ -144,9 +171,9 @@ export default function Home() {
     const observer = new ResizeObserver(measure);
     observer.observe(banner, { box: "border-box" });
     return () => observer.disconnect();
-  }, [tab]);
+  }, [tab, workMode]);
   useEffect(() => {
-    if (tab !== "history") return;
+    if (workMode || tab !== "history") return;
     const updateScrollTip = () => {
       const lastPanel = document.getElementById("history-records");
       const pinnedBottom = historyBannerRef.current?.getBoundingClientRect().bottom ?? 0;
@@ -159,7 +186,7 @@ export default function Home() {
       window.removeEventListener("scroll", updateScrollTip);
       window.removeEventListener("resize", updateScrollTip);
     };
-  }, [tab]);
+  }, [tab, workMode]);
   useEffect(() => {
     if (!fullscreenOpen) return;
     const opener = launchRef.current;
@@ -169,9 +196,9 @@ export default function Home() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Tab") {
         const dialog = document.querySelector<HTMLElement>(".fullscreen-focus");
-        const controls = Array.from(dialog?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") || []);
+        const controls = Array.from(dialog?.querySelectorAll<HTMLElement>("button:not(:disabled), a[href]") || []);
         if (!controls.length) return;
-        const current = controls.indexOf(document.activeElement as HTMLButtonElement);
+        const current = controls.indexOf(document.activeElement as HTMLElement);
         if (event.shiftKey && current <= 0) { event.preventDefault(); controls[controls.length - 1].focus(); }
         else if (!event.shiftKey && (current === controls.length - 1 || current < 0)) { event.preventDefault(); controls[0].focus(); }
       }
@@ -192,10 +219,21 @@ export default function Home() {
   const [preferSelectedMission, setPreferSelectedMission] = useState(false);
   const [timer, setTimer] = useState<Timer | null>(null);
   const [ready, setReady] = useState(false);
+  const workConnection = useWorkConnection(ready && (homeMode || workMode));
   const [storageProblem, setStorageProblem] = useState<"invalid" | "conflict" | "unavailable" | null>(null);
   const lastStored = useRef<string | null>(null);
   const [pastGoals, setPastGoals] = useState<Record<string, number>>({});
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [ghostView, setGhostView] = useState<GhostView>("closed");
+  const [guideSeen, setGuideSeen] = useState<boolean | null>(null);
+  const [replayingGuide, setReplayingGuide] = useState(false);
+  const [workShare, setWorkShare] = useState(0);
+  const pickerOpen = ghostView === "routines";
+  const ghostAway = route === "#life/moments" || route === "#work/agents";
+  const backRef = useRef<HTMLButtonElement>(null);
+  const closeGhost = useCallback(() => {
+    setGhostView("closed");
+    document.querySelector<HTMLButtonElement>("[data-ghost-trigger]:enabled")?.focus({ preventScroll: true });
+  }, []);
   const [chooseNewRoutine, setChooseNewRoutine] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [selected, setSelected] = useState(dateKey());
@@ -213,19 +251,22 @@ export default function Home() {
   const [recordDate, setRecordDate] = useState(dateKey());
   const [toast, setToast] = useState("");
   const pickerOpener = useRef<HTMLButtonElement | null>(null);
-  const togglePicker = useCallback((open: boolean, opener: HTMLButtonElement | null = null) => {
-    if (open) {
-      pickerOpener.current = opener;
-      setToast("");
-    }
-    setPickerOpen(open);
+  const changeGhostView = useCallback((view: GhostView) => {
+    if (view === "routines") pickerOpener.current = document.querySelector<HTMLButtonElement>("[data-ghost-trigger]");
+    setGhostView(view);
   }, []);
+  function showRoutinePicker(button: HTMLButtonElement) {
+    pickerOpener.current = button;
+    setToast("");
+    setGhostView("routines");
+  }
   const [clips, setClips] = useState<Clip[]>([]);
   const clipsRef = useRef<Clip[]>([]);
   const attachmentPart = useRef<{ id: string | null; name: string } | null>(null);
   const importing = useRef(false);
   const [canResumeEdit, setCanResumeEdit] = useState(false);
   const [busy, setBusy] = useState(false);
+  const guideOpen = ready && homeMode && !busy && (replayingGuide || (guideSeen === false && !timer));
   const [exportStage, setExportStage] = useState("");
   const exportAbort = useRef<AbortController | null>(null);
   const [loadingClips, setLoadingClips] = useState(false);
@@ -238,17 +279,33 @@ export default function Home() {
   const fileRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const pageContentRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    function navigate() {
+      setHash(window.location.hash);
+      setReplayingGuide(false);
+      setGhostView("closed");
+      setModal(null);
+      setSessionView(null);
+      setToast("");
+      if (window.location.hash === "#life" || window.location.hash === "#routine") setSelected(dateKey());
+    }
+    setHash(window.location.hash);
+    window.addEventListener("hashchange", navigate);
+    return () => window.removeEventListener("hashchange", navigate);
+  }, []);
   const scrollPageToTop = useCallback(() => {
     pageContentRef.current?.scrollTo({ top: 0, behavior: "instant" });
     window.scrollTo({ top: 0, behavior: "instant" });
   }, []);
-  useLayoutEffect(scrollPageToTop, [scrollPageToTop, tab, momentStep]);
+  useLayoutEffect(scrollPageToTop, [scrollPageToTop, hash, momentStep]);
   useEffect(() => {
     if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     }
   }, []);
   useEffect(() => {
+    try { setGuideSeen(localStorage.getItem(guideSeenKey) === "1"); }
+    catch { setGuideSeen(false); }
     try {
       const raw = localStorage.getItem("morrow-v1");
       lastStored.current = raw;
@@ -278,6 +335,7 @@ export default function Home() {
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.key === "morrow-v1" && event.newValue !== lastStored.current) setStorageProblem("conflict");
+      if (event.key === guideSeenKey && event.newValue === "1") setGuideSeen(true);
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
@@ -323,10 +381,14 @@ export default function Home() {
   );
   const todayKey = dateKey(new Date(now));
   const currentWeek = weekRange(todayKey);
-  const { registeredRoutines, weekCards } = useMemo(() => {
+  const { registeredRoutines, weekCards, routineCounts } = useMemo(() => {
     const recorded = new Map<string, { name: string; seconds: number }>();
+    const days = Array<number>(7).fill(0);
+    let weekSessions = 0;
     for (const log of logs) {
       if (log.date < currentWeek.start || log.date > currentWeek.end || log.seconds <= 0) continue;
+      days[(new Date(log.date + "T12:00:00").getDay() + 6) % 7] += log.seconds;
+      weekSessions++;
       const entry = recorded.get(log.routineId);
       if (entry) entry.seconds += log.seconds;
       else recorded.set(log.routineId, { name: log.name, seconds: log.seconds });
@@ -337,8 +399,10 @@ export default function Home() {
       return { ...routine, seconds };
     });
     const archived = Array.from(recorded, ([id, entry]) => ({ id, ...entry, icon: -1, color: "archived", minutes: null }));
-    return { registeredRoutines, weekCards: [...registeredRoutines, ...archived] };
-  }, [routines, logs, currentWeek.start, currentWeek.end]);
+    const todayIndex = (new Date(todayKey + "T12:00:00").getDay() + 6) % 7;
+    return { registeredRoutines, weekCards: [...registeredRoutines, ...archived],
+      routineCounts: { days, weekSessions, todaySeconds: days[todayIndex] } };
+  }, [routines, logs, todayKey, currentWeek.start, currentWeek.end]);
   const total = weekCards.reduce((sum, card) => sum + card.seconds, 0);
   const currentGoal = routines.reduce((s, r) => s + r.minutes, 0);
   const goalFor = (date: string) => pastGoals[weekRange(date).start] ?? currentGoal;
@@ -437,7 +501,7 @@ export default function Home() {
     }
     const at = Date.now();
     setSessionView({ initialBounds: banner.getBoundingClientRect(), bannerState: timerState, bannerRecord: suggestedRecord });
-    setPickerOpen(false);
+    setGhostView("closed");
     setToast("");
     rememberSelection(focus.id);
     setNow(at);
@@ -447,7 +511,7 @@ export default function Home() {
   }
   function closeSession() {
     const seconds = elapsedAt(timer, Date.now());
-    setPickerOpen(false);
+    setGhostView("closed");
     setSessionView(view => view && !view.closing ? { ...view, closing: { seconds, running: !!timer?.started } } : view);
   }
   function setTimerRunning(running: boolean) {
@@ -475,8 +539,8 @@ export default function Home() {
       setMomentStep(0);
     }
     setToast("");
-    setPickerOpen(false);
-    setTab("moments");
+    setGhostView("closed");
+    goTo("#life/moments");
   }
   function saveTimer() {
     const seconds = Math.floor(elapsedAt(timer, Date.now()));
@@ -701,21 +765,70 @@ export default function Home() {
     } catch (e) { setToast(controller.signal.aborted ? "영상 만들기를 취소했어요. 편집한 컷은 그대로 있어요." : (e as Error).message || "영상 변환에 실패했어요."); }
     finally { exportAbort.current = null; setExportStage(""); setBusy(false); }
   }
-  const nav = [
+  const activeNav = workMode ? workPanel : tab;
+  const nav = workMode ? [
+    { id: "activity", label: "사용 현황", icon: BarChart3 },
+    { id: "tasks", label: "작업리스트", icon: MessagesSquare },
+  ] : [
     { id: "today", label: "오늘", icon: LayoutGrid },
     { id: "history", label: "나의 기록", icon: BarChart3 },
     { id: "moments", label: "모먼트", icon: Film },
   ];
-  function navigateTo(id: string) {
-    setPickerOpen(false);
-    if (id === "today") setSelected(dateKey());
-    if (id === tab) scrollPageToTop();
-    else setTab(id);
+  function goTo(target: string) {
+    if (busy) return;
+    setGhostView("closed");
+    if (target === "#life") setSelected(dateKey());
+    if (target === route) {
+      if (fullscreenOpen) closeSession();
+      scrollPageToTop();
+      return;
+    }
+    window.location.hash = target;
+    // A fresh deep link has no in-app predecessor. Mark only entries we create.
+    if (target === "#life/moments" || target === "#work/agents") {
+      window.history.replaceState({ ...window.history.state, moaonReturn: { route: target, from: route } }, "");
+    }
   }
-  const routinePicker = <RoutinePicker progress={progress} routines={routines} selectedId={focus?.id}
-    timerId={timer?.routineId} open={pickerOpen} onOpenChange={togglePicker} opener={pickerOpener}
-    encouragementEnabled={ready && tab === "today" && !fullscreenOpen && !modal && !toast}
-    onChoose={selectMission} onCreate={() => openGoal(undefined, true)} />;
+  function goBack() {
+    if (busy) return;
+    const entry = window.history.state?.moaonReturn;
+    if (entry?.route === route && entry.from !== route) window.history.back();
+    else window.location.replace(workMode ? "#work" : "#life");
+  }
+  function finishGuide(openMenu: boolean) {
+    setGuideSeen(true);
+    setReplayingGuide(false);
+    try { localStorage.setItem(guideSeenKey, "1"); }
+    catch { /* Keep the dismissal in memory when browser storage is unavailable. */ }
+    if (openMenu) {
+      setGhostView("menu");
+    } else {
+      requestAnimationFrame(() => {
+        const target = replayingGuide ? document.getElementById("home-guide-trigger")
+          : document.querySelector<HTMLButtonElement>("[data-ghost-trigger]:enabled");
+        target?.focus({ preventScroll: true });
+      });
+    }
+  }
+  function navigateTo(id: string) {
+    goTo(workMode ? id === "activity" ? "#work" : "#work/" + id : id === "today" ? "#life" : "#life/" + id);
+  }
+  const previousAway = useRef(ghostAway);
+  useEffect(() => {
+    if (ghostAway === previousAway.current) return;
+    previousAway.current = ghostAway;
+    if (ghostAway) backRef.current?.focus({ preventScroll: true });
+    else document.querySelector<HTMLButtonElement>("[data-ghost-trigger]")?.focus({ preventScroll: true });
+  }, [ghostAway]);
+  const ghostNavigation = <GhostNavigation space={homeMode ? "home" : workMode ? "work" : "life"} route={route}
+    away={ghostAway} disabled={busy || !!modal || guideOpen} progress={workMode ? workShare : progress}
+    hintsEnabled={ready && !fullscreenOpen && !toast && timerState !== "running"}
+    view={ghostView} onViewChange={changeGhostView} onNavigate={goTo}>
+    {ghostView === "routines" && <RoutinePicker progress={progress} routines={routines} selectedId={focus?.id} timerId={timer?.routineId}
+      onChoose={id => { closeGhost(); selectMission(id); }}
+      onCreate={() => { closeGhost(); openGoal(undefined, true); }} />}
+    {ghostView === "agents" && <div ref={setWorkDock} />}
+  </GhostNavigation>;
   const todayStorageWarning = tab === "today" && storageProblem !== null;
   const backupLabel = todayStorageWarning ? "저장 중지 · 데이터 관리" : "데이터 관리";
   const storageWarning = storageProblem && <div className="storage-warning" role={tab === "today" ? undefined : "alert"}>
@@ -725,10 +838,14 @@ export default function Home() {
     {storageProblem === "invalid" && lastStored.current !== null && <button type="button" onClick={downloadRawStorage}>원본 파일 저장</button>}
     <button type="button" onClick={() => window.location.reload()}>새로고침</button>
   </div>;
-  return (
-    <div className="app-shell">
+  return <>
+    {homeMode ? <UnifiedHome ready={ready} todayKey={todayKey} routineError={!!storageProblem}
+    onOpenGuide={() => { setGhostView("closed"); setReplayingGuide(true); }}
+    routine={{ ...routineCounts, name: focus?.name ?? null, timerState, elapsedSeconds: Math.floor(elapsed),
+      weekSeconds: total, weekGoalMinutes: goal }} work={workConnection.summary} /> : (
+    <div className={workMode ? "app-shell work-mode" : "app-shell"}>
       <aside className="sidebar" inert={fullscreenOpen}>
-        <a className="brand" href="/" aria-label="모아온 홈">
+        <a className="brand" href="#home" aria-label="모아온 홈" onClick={event => { if (busy) event.preventDefault(); }}>
           <span className="brand-mark">
             <Duck size={36} />
           </span>
@@ -738,16 +855,17 @@ export default function Home() {
             <button
               key={n.id}
               disabled={busy}
-              className={tab === n.id ? "nav-item active" : "nav-item"}
-              aria-current={tab === n.id ? "page" : undefined}
+              className={activeNav === n.id ? "nav-item active" : "nav-item"}
+              aria-current={activeNav === n.id ? "page" : undefined}
               onClick={() => navigateTo(n.id)}
             >
               <n.icon size={20} />
               {n.label}
-              {tab === n.id && <span className="nav-dot" />}
+              {activeNav === n.id && <span className="nav-dot" />}
             </button>
           ))}
         </nav>
+        {!workMode && <>
         <div className="sidebar-bottom">
           <div className="mini-leaf">
             <Duck size={64} />
@@ -765,32 +883,46 @@ export default function Home() {
             <strong>목표를 향해 달리는 중</strong>
           </section>
         </div>
+        </>}
       </aside>
-      <main className={tab === "today" ? "today-page" : undefined} inert={fullscreenOpen}>
-        <header className={`topbar ${tab === "today" ? "today-topbar" : tab === "history" || momentStep === 0 ? historyStyles.topbar : ""}`}>
-          <button className="backup-link" type="button" aria-label={backupLabel} title={backupLabel} aria-haspopup="dialog"
-            data-storage-warning={todayStorageWarning || undefined} onClick={() => setModal("backup")}>
-            <Settings2 size={17} aria-hidden="true" /><span>{todayStorageWarning ? "저장 중지" : "데이터 관리"}</span>
-          </button>
-          {tab === "today" && <span className="storage-announcement" role="alert">
-            {todayStorageWarning && "자동 저장이 중지됐어요. 데이터 관리에서 확인해 주세요."}
-          </span>}
-          <time className="topbar-date" dateTime={ready ? todayKey : undefined}>
-            {ready ? new Date(now).toLocaleDateString("ko-KR", { month: "long", day: "numeric", weekday: "long" }) : "오늘"}
-          </time>
-          {tab === "today" && <button type="button" className="manage-routines" aria-label="루틴 관리" title="루틴 관리" aria-haspopup="dialog"
-            onClick={() => { setEditing(null); setModal("manage"); }}>
-            <ListChecks size={17} aria-hidden="true" /><span>루틴 관리</span>
+      <main className={workMode ? "work-page" : tab === "today" ? "today-page" : undefined} inert={fullscreenOpen}>
+        <header className={`topbar ${workMode ? "work-topbar" : tab === "today" ? "today-topbar" : tab === "history" || momentStep === 0 ? historyStyles.topbar : ""}`}>
+          {ghostAway && <button ref={backRef} type="button" className="space-back" onClick={goBack} disabled={busy} aria-label="뒤로가기">
+            <ChevronLeft size={19} aria-hidden="true" /><span>뒤로</span>
           </button>}
+          <div className="topbar-actions">
+            {workMode && !ghostAway && <a className="work-connect" href="#work/agents" aria-label="에이전트 연결" title="에이전트 연결"
+              onClick={event => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                event.preventDefault(); goTo("#work/agents");
+              }}>
+              <Plug size={17} aria-hidden="true" /><span><span className="connect-prefix">에이전트 </span>연결</span>
+            </a>}
+            {!workMode && <button className="backup-link" type="button" aria-label={backupLabel} title={backupLabel} aria-haspopup="dialog"
+              data-storage-warning={todayStorageWarning || undefined} onClick={() => setModal("backup")}>
+              <Settings2 size={17} aria-hidden="true" /><span>{todayStorageWarning ? "저장 중지" : "데이터 관리"}</span>
+            </button>}
+            {!workMode && tab === "today" && <span className="storage-announcement" role="alert">
+              {todayStorageWarning && "자동 저장이 중지됐어요. 데이터 관리에서 확인해 주세요."}
+            </span>}
+            {!workMode && tab === "today" && <button type="button" className="manage-routines" aria-label="루틴 관리" title="루틴 관리" aria-haspopup="dialog"
+              onClick={() => { setEditing(null); setModal("manage"); }}>
+              <ListChecks size={17} aria-hidden="true" /><span>루틴 관리</span>
+            </button>}
+          </div>
+          <time className="topbar-date" dateTime={ready ? todayKey : undefined}>
+            {ready ? <>{new Date(now).toLocaleDateString("ko-KR", { month: "long", day: "numeric" })}<span className="header-weekday"> {new Date(now).toLocaleDateString("ko-KR", { weekday: "long" })}</span></> : "오늘"}
+          </time>
         </header>
-        {tab !== "today" && storageWarning}
-        <div ref={pageContentRef} className={tab === "history" ? `page-content ${historyStyles.content}` : "page-content"}>
+        {!workMode && tab !== "today" && storageWarning}
+        <div ref={pageContentRef} className={workMode ? "page-content work-content" : tab === "history" ? `page-content ${historyStyles.content}` : "page-content"}>
+          {workMode ? <WorkSpace panel={workPanel} chatKey={workChat} dock={workDock} connection={workConnection} onShareChange={setWorkShare} onAgentSelected={closeGhost} /> : <>
           {tab === "moments" && momentStep === 0 && <div className={historyStyles.bannerFrame}><PageHeading /></div>}
           {tab === "today" && (
             <>
               <div className="today-overview">
                 {ready && <TodayAction routine={focus} bannerRef={bannerRef}
-                  pickerOpen={pickerOpen} onChange={button => togglePicker(true, button)}
+                  pickerOpen={pickerOpen} onChange={showRoutinePicker}
                   timerState={sessionView && !sessionView.closing ? sessionView.bannerState : timerState} elapsed={time(elapsed)}
                   record={sessionView && !sessionView.closing ? sessionView.bannerRecord : suggestedRecord}
                   today={todayKey} practicedDays={practicedDays} momentLabel={momentActionLabel}
@@ -1204,40 +1336,24 @@ export default function Home() {
               </aside>}
             </div>
           )}
+          </>}
         </div>
-        {tab === "today" && <p className="home-caption" hidden={fullscreenOpen || pickerOpen || !!modal}>
+        {!workMode && tab === "today" && <p className="home-caption" hidden={fullscreenOpen || ghostView !== "closed" || !!modal}>
           작은 오늘이 모여 더 나은 나로
         </p>}
       </main>
       {sessionView && focus && <FocusSession routineName={focus.name} elapsedLabel={time(displayedSessionSeconds)}
-        running={sessionView.closing?.running ?? !!timer?.started} canSave={displayedSessionSeconds >= 1} routinePicker={routinePicker}
+        running={sessionView.closing?.running ?? !!timer?.started} canSave={displayedSessionSeconds >= 1} navigation={ghostNavigation}
         initialBounds={sessionView.initialBounds} bannerRef={bannerRef} closing={!!sessionView.closing}
         closeRef={fullscreenCloseRef} onClose={closeSession} onClosed={finishSessionClose}
         onToggle={() => setTimerRunning(!timer?.started)} onSave={saveTimer} />}
-      {tab === "history" && !modal && !fullscreenOpen && (
+      {!workMode && tab === "history" && !modal && !fullscreenOpen && (
         <div className={`scroll-tip ${historyStyles.scrollHint} ${showScrollTip ? "is-visible" : ""}`} aria-hidden="true">
           <svg viewBox="0 0 24 24" width="24" height="24" fill="none" aria-hidden="true">
             <path d="M7 7l5 5 5-5M7 12l5 5 5-5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </div>
       )}
-      <div className="app-dock" inert={fullscreenOpen}>
-        <nav className="mobile-nav" aria-label="주 메뉴">
-          {nav.map((n) => (
-            <button
-              className={tab === n.id ? "active" : ""}
-              disabled={busy}
-              aria-current={tab === n.id ? "page" : undefined}
-              key={n.id}
-              onClick={() => navigateTo(n.id)}
-            >
-              <n.icon size={19} aria-hidden="true" />
-              <span>{n.label}</span>
-            </button>
-          ))}
-        </nav>
-        {!fullscreenOpen && <div className="dock-ghost" inert={tab !== "today"}>{routinePicker}</div>}
-      </div>
       <dialog
         ref={dialogRef}
         aria-labelledby="modal-title"
@@ -1415,7 +1531,7 @@ export default function Home() {
           </>}
         </div>
       </dialog>
-      {toast && !(sessionView?.closing && toast === savedRecordToast) && (
+      {!workMode && toast && !(sessionView?.closing && toast === savedRecordToast) && (
         <div className="toast">
           <Check size={17} aria-hidden="true" />
           <span role="status">{toast}</span>
@@ -1424,5 +1540,8 @@ export default function Home() {
         </div>
       )}
     </div>
-  );
+    )}
+    {!fullscreenOpen && ghostNavigation}
+    {guideOpen && <YuriGuide onFinish={finishGuide} />}
+  </>;
 }
