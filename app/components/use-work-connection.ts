@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { agentNames, groupWork, isWorkEvent, weeklyWorkReport, type Provider, type WorkEvent } from "../../lib/work-activity";
+import { agentNames, groupWork, isWorkEvent, weeklyWorkReport, workDateKey, type Provider, type WorkEvent } from "../../lib/work-activity";
 
 type Activity = { events: WorkEvent[]; registeredProviders: Provider[] };
 type ConnectionState = "unpaired" | "loading" | "online" | "offline";
@@ -86,7 +86,9 @@ export function useWorkConnection(enabled: boolean) {
 
   const commit = useCallback((next: Activity) => {
     const stamp = Date.now();
-    const serialized = JSON.stringify(next);
+    // A successful poll after midnight also confirms coverage for the new day,
+    // even when no new activity was received.
+    const serialized = workDateKey(stamp) + ":" + JSON.stringify(next);
     setState("online"); setNotice(""); setSynced(stamp); setNow(stamp);
     if (serialized !== lastSnapshot.current) {
       lastSnapshot.current = serialized; setActivity(next);
@@ -180,6 +182,10 @@ export function useWorkConnection(enabled: boolean) {
   const currentWeek = useMemo(() => weeklyWorkReport(runs, "all", now), [runs, now]);
   const summary = useMemo(() => ({
     state, hasData: synced > 0, totalMs: currentWeek.total, requests: currentWeek.requests, tokens: currentWeek.tokens, synced,
+    activeMs: currentWeek.active, activeDays: currentWeek.days.map(day => day.active),
+    daysWithUnknownDuration: currentWeek.days.map(day => !day.durationKnown),
+    daysWithPartialDuration: currentWeek.days.map(day => day.durationPartial),
+    durationKnown: currentWeek.durationKnown, measuredRequests: currentWeek.measuredRequests,
     days: currentWeek.days.map(day => day.total),
   }), [state, synced, currentWeek]);
   return useMemo(() => ({

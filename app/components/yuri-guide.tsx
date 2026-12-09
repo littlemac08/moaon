@@ -8,19 +8,19 @@ import styles from "./yuri-guide.module.css";
 const steps = [
   {
     space: "홈", title: "안녕하세요, 유리예요!",
-    description: "매일 루틴에 쓴 시간과 AI가 일한 시간을 함께 모아 봐요. 홈에서는 제가 Life와 Work의 이번 주 기록을 보여 드릴게요.",
+    description: "이번 주, 나를 위해 쓴 시간은 얼마나 될까요? 홈에서 Life의 루틴 기록과 Work의 AI 작업 기록을 나란히 보며 한 주를 돌아봐요.",
   },
   {
-    space: "Life", title: "내 루틴에 시간을 쌓아요",
-    description: "‘오늘’에서 루틴을 고르고 ‘루틴 시작’을 눌러요. ‘나의 기록’에선 집중한 날을 돌아보고, ‘모먼트’에선 루틴별 영상을 한 편으로 만들 수 있어요.",
+    space: "Life", title: "나를 위해 쓴 시간",
+    description: "독서든 산책이든 나를 위한 루틴을 고르고 ‘루틴 시작’을 눌러요. 저장한 시간은 ‘나의 기록’에서 돌아보고, 루틴 영상은 ‘모먼트’에 담을 수 있어요.",
   },
   {
-    space: "Work", title: "AI가 일한 시간을 살펴봐요",
-    description: "컴퓨터에서 ‘에이전트 연결’을 열어 AI를 연결해요. ‘사용 현황’에서는 작업 시간을, ‘작업리스트’에서는 채팅별 요청을 볼 수 있어요.",
+    space: "Work", title: "일에 쓴 시간",
+    description: "‘에이전트 연결’에서 업무에 쓰는 AI를 연결해요. AI가 작업한 시간은 ‘사용 현황’에 모이고, ‘작업리스트’에서 어떤 요청이었는지 볼 수 있어요.",
   },
   {
-    space: "메뉴", title: "유리를 톡 눌러 보세요",
-    description: "화면 아래 가운데에 제가 있어요. 저를 누르면 홈에서는 Life와 Work를 고르고, 각 공간에서는 그곳의 메뉴를 열 수 있어요.",
+    space: "메뉴", title: "궁금할 땐 유리에게",
+    description: "아래 가운데에 있는 저를 누르고 ‘이번 주에 얼마나 일했어?’ 하고 물어보세요. 대화를 이어가거나 여기서 Life와 Work로 이동할 수 있어요.",
   },
 ] as const;
 
@@ -56,9 +56,9 @@ function GuideScene({ step, openMenu }: { step: number; openMenu: () => void }) 
 
   return <div className={styles.workScene} aria-hidden="true">
     <div className={styles.chat}>
-      <div className={styles.exampleTitle}><MessagesSquare size={17} />독서 목록 정리 <small>채팅 예시</small></div>
-      <div className={styles.request}><MessageSquare size={14} />관심사별로 묶어줘</div>
-      <div className={styles.request}><MessageSquare size={14} />읽는 순서도 추천해줘</div>
+      <div className={styles.exampleTitle}><MessagesSquare size={17} />주간 회의 준비 <small>채팅 예시</small></div>
+      <div className={styles.request}><MessageSquare size={14} />회의 안건을 정리해 줘</div>
+      <div className={styles.request}><MessageSquare size={14} />발표 초안도 만들어 줘</div>
     </div>
   </div>;
 }

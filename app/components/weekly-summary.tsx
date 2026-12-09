@@ -3,6 +3,7 @@
 import { BookOpen, ChevronLeft, ChevronRight, Clock3, Flame, Headphones, Leaf } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { YuriWater } from "./yuri-water";
+import { formatElapsed } from "../../lib/work-activity";
 import styles from "./weekly-summary.module.css";
 
 type Routine = { id: string; name: string; icon: number; color: string; minutes: number | null; seconds: number };
@@ -94,8 +95,8 @@ export function WeeklySummary({ routines, total, goal, progress, week }: Props) 
   return <section className={`summary-card ${styles.summary}`} aria-labelledby="weekly-summary-title">
     <header className={styles.heading}>
       <div className={styles.title}>
-        <h2 id="weekly-summary-title">이번 주 집중 시간</h2>
-        <span>총 {duration(total)}</span>
+        <h2 id="weekly-summary-title">나를 위해 쓴 시간</h2>
+        <span>이번 주 {formatElapsed(total * 1000)}</span>
       </div>
       <span className={styles.dates}>
         <time dateTime={week.start}>{week.start.slice(5).replace("-", ".")}</time>

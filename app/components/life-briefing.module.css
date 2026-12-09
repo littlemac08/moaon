@@ -1,0 +1,6 @@
+.questions { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+.questions button {
+  min-height: 40px; padding: 5px 9px; border: 1px solid #d5e0ec; border-radius: 12px;
+  background: #fff; color: #425c7c; font: inherit; font-size: 12px; font-weight: 650;
+}
+.questions button[aria-pressed="true"] { background: #345985; border-color: #345985; color: white; }

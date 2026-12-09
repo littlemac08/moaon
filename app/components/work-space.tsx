@@ -6,7 +6,7 @@ import {
   ArrowLeft, ArrowUpRight, ChevronRight, CircleHelp, Clock3, Cpu,
   Download, FileKey2, Layers3, Link2, MessageSquare, Monitor, Plug, RefreshCw, Sparkles, Terminal, Unplug,
 } from "lucide-react";
-import { agentNames, formatElapsed, groupConversations, weeklyWorkReport, workRunModels, type Period, type Provider, type WorkRun } from "../../lib/work-activity";
+import { agentNames, formatElapsed, groupConversations, weeklyWorkReport, workDayBounds, workOnDay, workRunModels, type Period, type Provider, type WorkDay, type WorkRun } from "../../lib/work-activity";
 import type { WorkConnection } from "./use-work-connection";
 import { WorkOverview } from "./work-overview";
 import { WorkAgentPicker } from "./work-agent-picker";
@@ -25,6 +25,7 @@ const descriptions = {
 };
 const shortTime = new Intl.DateTimeFormat("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
 const shortDate = new Intl.DateTimeFormat("ko-KR", { month: "numeric", day: "numeric" });
+const dateFilterLabel = new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "short", day: "numeric", weekday: "short" });
 function ProviderMark({ provider }: { provider: Provider }) {
   const Icon = marks[provider];
   return <span className={s.mark} data-agent={provider} aria-hidden="true"><Icon size={18} strokeWidth={1.7} /></span>;
@@ -34,27 +35,30 @@ function ModelLine({ models }: { models: string[] }) {
   return <span className={s.modelLine}>{models.length ? "요청 모델 " + models.join(" · ") : "모델 미확인"}</span>;
 }
 
-function WorkRow({ run, observedAt }: { run: WorkRun; observedAt: number }) {
+function WorkRow({ run, observedAt, day, now }: { run: WorkRun; observedAt: number; day?: WorkDay; now: number }) {
   const { start, end } = run;
   const stamp = (start ?? end).at;
   const labels = { complete: "완료", failed: "실패", cancelled: "중단", start: "종료 미수신" };
   const waiting = !end && start && observedAt >= start.at && observedAt - start.at < 24 * 3600000;
-  const status = end?.durationKnown === false ? "종료 시각 미확인" : waiting ? "시작 후 경과" : labels[end?.phase ?? "start"];
-  const seconds = start && end && end.durationKnown !== false && end.at >= start.at ? formatElapsed(end.at - start.at) : waiting ? formatElapsed(observedAt - start.at) : "—";
+  const usage = day && workOnDay(run, day, now);
+  const status = end?.durationKnown === false ? "종료 시각 미확인" : waiting && !day ? "시작 후 경과" : labels[end?.phase ?? "start"];
+  const elapsed = usage ? usage.elapsed : start && end && end.durationKnown !== false && end.at >= start.at ? end.at - start.at : waiting ? observedAt - start.at : null;
+  const tokens = usage ? usage.tokens : end?.tokens;
+  const differentDate = start && end && new Date(start.at).toDateString() !== new Date(end.at).toDateString();
   return <li className={s.entry}>
     <ProviderMark provider={run.provider} />
     <div className={s.entryText}>
       <strong>{start?.title || end?.title || agentNames[run.provider] + " 작업"}</strong>
-      <span>{agentNames[run.provider]} · {shortDate.format(stamp)} {start ? shortTime.format(start.at) : "시작 미수신"}{end && end.durationKnown !== false && " – " + shortTime.format(end.at)}
-        {end && (end.tokens == null ? " · 토큰 미확인" : " · " + end.tokens.toLocaleString("ko-KR") + " 토큰")}</span>
+      <span>{agentNames[run.provider]} · {shortDate.format(stamp)} {start ? shortTime.format(start.at) : "시작 미수신"}{end && end.durationKnown !== false && " – " + (differentDate ? shortDate.format(end.at) + " " : "") + shortTime.format(end.at)}
+        {end && (!day || end.at >= day.start && end.at < day.end) && (tokens == null ? " · 토큰 미확인" : " · " + tokens.toLocaleString("ko-KR") + " 토큰")}</span>
       <ModelLine models={workRunModels(run)} />
     </div>
-    <div className={s.entryEnd}><strong>{seconds}</strong><span data-phase={end?.phase ?? "start"}>{status}</span></div>
+    <div className={s.entryEnd}><strong>{elapsed === null ? "—" : formatElapsed(elapsed)}</strong><span data-phase={end?.phase ?? "start"}>{status}</span></div>
   </li>;
 }
 
-export const WorkSpace = memo(function WorkSpace({ panel, chatKey, dock, connection, onAgentSelected, onShareChange }: {
-  panel: WorkPanel; chatKey: string; dock: HTMLDivElement | null; connection: WorkConnection;
+export const WorkSpace = memo(function WorkSpace({ panel, chatKey, taskDay, dock, connection, onAgentSelected, onShareChange }: {
+  panel: WorkPanel; chatKey: string; taskDay?: string; dock: HTMLDivElement | null; connection: WorkConnection;
   onAgentSelected: () => void; onShareChange: (progress: number) => void;
 }) {
   const { state, activity, runs, currentWeek, now, synced, notice, paired, pairing, pairError, pair, pairFile, refresh, disconnect } = connection;
@@ -68,7 +72,9 @@ export const WorkSpace = memo(function WorkSpace({ panel, chatKey, dock, connect
   const [weekOffset, setWeekOffset] = useState(0);
   const [limit, setLimit] = useState(25);
   const [requestLimit, setRequestLimit] = useState(25);
-  const opener = useRef("");
+  const day = useMemo(() => workDayBounds(taskDay), [taskDay]);
+  const taskListHash = day ? "#work/tasks/" + taskDay : "#work/tasks";
+  const taskChatHash = day ? taskListHash + "/chat/" : "#work/chat/";
   const previousChat = useRef("");
   const headingRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -77,11 +83,14 @@ export const WorkSpace = memo(function WorkSpace({ panel, chatKey, dock, connect
       if (chatKey) {
         headingRef.current?.focus({ preventScroll: true });
       } else if (previousChat.current) {
-        document.getElementById("work-chat-" + previousChat.current)?.focus();
+        (document.getElementById("work-chat-" + previousChat.current) ?? headingRef.current)?.focus();
+      } else {
+        headingRef.current?.focus({ preventScroll: true });
       }
     }
     previousChat.current = chatKey;
-  }, [panel, chatKey]);
+  }, [panel, chatKey, taskDay]);
+  useEffect(() => { setLimit(25); }, [taskDay]);
   const [guide, setGuide] = useState<Provider>("chatgpt-desktop");
   useEffect(() => { setDraftKey(""); setAgent("all"); }, [paired]);
   const available = useMemo(() => {
@@ -95,7 +104,7 @@ export const WorkSpace = memo(function WorkSpace({ panel, chatKey, dock, connect
   const weekShare = overallWeek.total ? 100 * week.total / overallWeek.total : 0;
   useEffect(() => { onShareChange(weekShare); }, [weekShare, onShareChange]);
   const scope = chatKey ? "all" : filter;
-  const chats = useMemo(() => panel === "tasks" ? groupConversations(runs, period, scope, now) : [], [panel, runs, period, scope, now]);
+  const chats = useMemo(() => panel === "tasks" ? groupConversations(runs, day ?? period, scope, now) : [], [panel, runs, day, period, scope, now]);
   const selected = chatKey ? chats.find(chat => chat.key === chatKey) : undefined;
   const chat = useMemo(() => selected ?? (chatKey
     ? groupConversations(runs, "all", "all", now).find(item => item.key === chatKey) : undefined),
@@ -104,7 +113,7 @@ export const WorkSpace = memo(function WorkSpace({ panel, chatKey, dock, connect
   const chatCount = chats.filter(item => item.identified).length;
   const connectionLabel = { unpaired: "연결 전", loading: "연결 확인 중", online: "연결됨", offline: "오프라인" }[state];
   const hasData = synced > 0;
-  const statusText = paired && synced ? "마지막 동기화 " + shortTime.format(synced) : "이 컴퓨터의 로컬 연결기";
+  const statusText = paired && synced ? "마지막 동기화 " + shortDate.format(synced) + " " + shortTime.format(synced) : "이 컴퓨터의 로컬 연결기";
   const syncNote = state === "offline" ? hasData ? "오프라인 · " + statusText : "연결기를 확인해 주세요"
     : state === "loading" && !hasData ? "기록을 불러오는 중" : state === "unpaired" ? "에이전트를 연결해 주세요" : undefined;
   const lastAgentRun = useMemo(() => {
@@ -114,7 +123,10 @@ export const WorkSpace = memo(function WorkSpace({ panel, chatKey, dock, connect
     }
     return latest;
   }, [runs]);
-  const periodControl = <div className={s.period} role="group" aria-label="집계 기간">{([["today","오늘"],["week","최근 7일"],["all","전체"]] as const).map(([id,label]) =>
+  const periodControl = day ? <div className={s.dateFilter}>
+    <time dateTime={taskDay}>{dateFilterLabel.format(day.start)}</time>
+    <a href={inChat ? "#work/chat/" + encodeURIComponent(chatKey) : "#work/tasks"}>날짜 해제</a>
+  </div> : <div className={s.period} role="group" aria-label="집계 기간">{([["today","오늘"],["week","최근 7일"],["all","전체"]] as const).map(([id,label]) =>
     <button key={id} aria-pressed={period === id} onClick={() => { setPeriod(id); setLimit(25); setRequestLimit(25); }}>{label}</button>)}</div>;
   return <div className={s.workspace}>
     {dock && panel !== "agents" && createPortal(<WorkAgentPicker providers={available} value={filter} progress={weekShare}
@@ -122,10 +134,10 @@ export const WorkSpace = memo(function WorkSpace({ panel, chatKey, dock, connect
         setAgent(value);
         setLimit(25);
         onAgentSelected();
-        if (inChat) window.location.hash = "work/tasks";
+        if (inChat) window.location.hash = taskListHash;
       }} />, dock)}
-    {inChat && <a className={s.backLink} href="#work/tasks" onClick={event => {
-      if (opener.current === chatKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+    {inChat && <a className={s.backLink} href={taskListHash} onClick={event => {
+      if (window.history.state?.workListReturn === taskListHash && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
         event.preventDefault();
         window.history.back();
       }
@@ -133,7 +145,7 @@ export const WorkSpace = memo(function WorkSpace({ panel, chatKey, dock, connect
     {panel !== "activity" && <div className={s.banner}>
       <div><span>{inChat && chat ? agentNames[chat.provider] : panel === "tasks" ? filter === "all" ? "전체 에이전트" : agentNames[filter] : "Work"}</span>
         <h1 ref={headingRef} tabIndex={-1}>{inChat ? chat?.title ?? "채팅 기록" : panel === "tasks" ? "작업리스트" : "에이전트 연결"}</h1>
-        <p>{inChat ? chat ? `요청 ${selected?.requests.length ?? 0}건 · 누적 ${formatElapsed(selected?.total ?? 0)}` : "이 기기의 채팅 기록"
+        <p>{inChat ? chat ? `요청 ${selected?.requests.length ?? 0}건 · ${day ? "이날" : "누적"} ${formatElapsed(selected?.total ?? 0)}` : "이 기기의 채팅 기록"
           : panel === "tasks" ? "채팅별 요청과 소요 시간" : "이 컴퓨터에서 쓰는 AI를 연결해요."}</p>
         {inChat && selected?.tokens != null && <p>보고된 토큰 {selected.tokens.toLocaleString("ko-KR")}개</p>}
         {inChat && selected && <ModelLine models={selected.models} />}</div>
@@ -143,25 +155,30 @@ export const WorkSpace = memo(function WorkSpace({ panel, chatKey, dock, connect
       <div className={s.sectionTop}><h2 id="work-requests-title">요청 내역</h2>{periodControl}</div>
       {selected ? <>
         <ul className={s.entries}>{selected.requests.slice(0, requestLimit).map(run =>
-          <WorkRow key={run.key} run={run} observedAt={state === "online" ? synced : 0} />)}</ul>
+          <WorkRow key={run.key} run={run} day={day} now={now} observedAt={state === "online" ? synced : 0} />)}</ul>
         {selected.requests.length > requestLimit && <button className={s.more} onClick={() => setRequestLimit(n => n + 25)}>요청 더 보기</button>}
       </> : <div className={s.empty}><MessageSquare size={27} strokeWidth={1.4} aria-hidden="true" />
         <strong>{chat ? "이 기간에 기록된 요청이 없어요." : state === "loading" ? "채팅을 불러오는 중이에요." : "이 기기에서 채팅을 찾을 수 없어요."}</strong>
       </div>}
-    </section> : panel === "activity" ? <WorkOverview report={week} syncNote={syncNote} provider={filter} now={now} hasData={hasData}
+    </section> : panel === "activity" ? <WorkOverview report={week} syncNote={syncNote} state={state} provider={filter} now={now} lastSyncedAt={synced}
       weekOffset={weekOffset} onWeekChange={setWeekOffset} /> : panel === "tasks" ? (
       <section className={s.card} aria-labelledby="work-list-title">
         <div className={s.sectionTop}><h2 id="work-list-title">채팅 목록{chatCount > 0 && <small>{chatCount.toLocaleString()}개</small>}</h2>{periodControl}</div>
         {chats.length ? <>
           <ul className={s.chats}>{chats.slice(0, limit).map(item => <li key={item.key}>
-            <a id={"work-chat-" + item.key} className={s.chatLink} href={"#work/chat/" + encodeURIComponent(item.key)}
-              onClick={() => { opener.current = item.key; }}>
+            <a id={"work-chat-" + item.key} className={s.chatLink} href={taskChatHash + encodeURIComponent(item.key)}
+              onClick={event => {
+                if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                window.location.hash = taskChatHash + encodeURIComponent(item.key);
+                window.history.replaceState({ ...window.history.state, workListReturn: taskListHash }, "");
+              }}>
               <ProviderMark provider={item.provider} />
               <span className={s.entryText}><strong>{item.title}</strong>
-                <span>{agentNames[item.provider]} · 요청 {item.requests.length}건 · {shortDate.format(item.latestAt)} {shortTime.format(item.latestAt)}</span>
+                <span>{agentNames[item.provider]} · 요청 {item.requests.length}건{!day && <> · {shortDate.format(item.latestAt)} {shortTime.format(item.latestAt)}</>}</span>
                 <ModelLine models={item.models} />
                 {item.tokens != null && <span>보고된 토큰 {item.tokens.toLocaleString("ko-KR")}개</span>}</span>
-              <span className={s.chatDuration}><small>누적</small>{formatElapsed(item.total)}</span><ChevronRight size={17} aria-hidden="true" />
+              <span className={s.chatDuration}><small>{day ? "이날" : "누적"}</small>{formatElapsed(item.total)}</span><ChevronRight size={17} aria-hidden="true" />
             </a></li>)}</ul>
           {chats.length > limit && <button className={s.more} onClick={() => setLimit(n => n + 25)}>채팅 더 보기</button>}
           <p className={s.note}><Clock3 size={14} />시간 합계에는 시작과 종료가 확인된 구간을 반영해요.</p>

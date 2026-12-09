@@ -18,7 +18,7 @@ export const metadata: Metadata = {
   },
   icons: { apple: "/icon-180.png" },
   description:
-    "꾸준히 모아온 시간과 순간. 유리(유령오리)와 함께 주간 목표를 채우고 나만의 영상을 만들어보세요.",
+    "나를 위해 쓴 시간과 일에 쓴 시간을 함께 돌아봐요. Life에는 루틴을, Work에는 연결한 AI의 작업 시간을 기록해요.",
 };
 export const viewport: Viewport = {
   width: "device-width",

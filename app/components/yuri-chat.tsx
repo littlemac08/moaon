@@ -1,0 +1,84 @@
+"use client";
+
+import { ArrowUp, ChevronRight } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
+import type { BriefingTopic } from "./home-briefing";
+import { YuriSurface, type YuriCard } from "./yuri-surface";
+import s from "./ghost-navigation.module.css";
+
+export type YuriTurn = { id: number; question: string; topic: BriefingTopic; card: YuriCard };
+
+const firstQuestions = ["나를 위해 쓴 시간은?", "일한 시간은?", "이번 주 균형은 어때?"];
+
+function followUps(topic?: BriefingTopic) {
+  switch (topic) {
+    case "lifeTime":
+    case "workTime":
+      return ["그럼 오늘은?", "균형을 맞추려면?"];
+    case "todayLife":
+    case "todayWork":
+      return ["그럼 이번 주는?", "균형을 맞추려면?"];
+    case "balance":
+    case "overview":
+      return ["왜?", "그럼 오늘은?", "일한 시간은?"];
+    case "todayOverview":
+      return ["그럼 이번 주는?", "일은?"];
+    default:
+      return firstQuestions;
+  }
+}
+
+export function YuriComposer({ draft, onDraft, onAsk, chat, lastTopic, onResume }: {
+  draft: string; onDraft: (text: string) => void; onAsk: (text: string) => void;
+  chat: boolean; lastTopic?: BriefingTopic; onResume: () => void;
+}) {
+  return <div className={s.composer} data-chat-composer>
+    {!chat && <div className={s.composerHeader}>
+      <h3>유리와 대화</h3>
+      {lastTopic && <button type="button" data-submenu="chat" onClick={onResume}>
+        이전 대화 보기 <ChevronRight size={13} aria-hidden="true" />
+      </button>}
+    </div>}
+    <div className={s.questions} role="group" aria-label={chat ? "이어서 물어보기" : "추천 질문"}>
+      {(chat ? followUps(lastTopic) : firstQuestions).map(question =>
+        <button key={question} type="button" onClick={() => onAsk(question)}>{question}</button>)}
+    </div>
+    <form className={s.inputRow} onSubmit={event => { event.preventDefault(); onAsk(draft); }}>
+      <input type="text" aria-label="유리에게 질문" placeholder={chat ? "이어서 물어보세요" : "이번 주 기록을 물어보세요"}
+        maxLength={300} autoComplete="off" enterKeyHint="send" value={draft} onChange={event => onDraft(event.target.value)}
+        onKeyDown={event => {
+          if (event.key === "Enter" && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) event.preventDefault();
+        }} />
+      <button type="submit" disabled={!draft.trim()} aria-label="질문 보내기">
+        <ArrowUp size={18} strokeWidth={2.3} aria-hidden="true" />
+      </button>
+    </form>
+  </div>;
+}
+
+export function YuriTranscript({ turns, tone, onAction }: {
+  turns: YuriTurn[]; tone: "home" | "life" | "work"; onAction: (id: string) => void;
+}) {
+  const log = useRef<HTMLDivElement>(null);
+  // Preserve keyboard entry when asking from the input and give shortcut users a stable focus target.
+  useLayoutEffect(() => {
+    const el = log.current;
+    if (!el) return;
+    if (!document.activeElement?.matches("[data-chat-composer] input")) el.focus({ preventScroll: true });
+    const frame = requestAnimationFrame(() => {
+      const latest = el.lastElementChild;
+      if (latest) el.scrollTop += latest.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [turns]);
+
+  return <div ref={log} className={s.transcript} role="log" aria-label="유리와 나눈 대화" aria-live="polite" tabIndex={0}>
+    {turns.map(turn => <div key={turn.id} className={s.turn}>
+      <p className={s.myMessage}><span className={s.readerOnly}>나 · </span>{turn.question}</p>
+      <div className={s.reply}>
+        <span className={s.speaker}>유리</span>
+        <YuriSurface card={turn.card} onAction={onAction} tone={tone} />
+      </div>
+    </div>)}
+  </div>;
+}

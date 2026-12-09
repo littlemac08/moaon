@@ -17,6 +17,11 @@
 .part h3 { font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
 .part small { color: #5f7081; font-size: 12px; }
 .sources button { font-family: inherit; cursor: pointer; }
+.briefingToggle {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 42px; border: 0; padding: 0 4px;
+  color: #365a88; font-weight: 650; font-size: 13px; background: transparent;
+}
+.briefingToggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 .attach, .assemble { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; border-radius: 10px; white-space: nowrap; }
 .attach { padding: 0 10px; background: #f6f9fd; color: #36577e; border: 1px solid #c7d6e7; font-size: 13px; font-weight: 650; }
 .files { display: grid; gap: 4px; margin: 8px 0 0 48px; }

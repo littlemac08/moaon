@@ -1,187 +1,133 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowRight, AudioLines, BookOpen, Bot, CircleDot, Layers2, MessagesSquare } from "lucide-react";
+import { useState, type CSSProperties } from "react";
+import { ArrowRight, BookOpen, BriefcaseBusiness, Leaf } from "lucide-react";
 import { weekRange } from "../../lib/weekly.mjs";
-import { formatElapsed } from "../../lib/work-activity";
-import { YuriWater } from "./yuri-water";
+import { formatElapsed, workDateKey } from "../../lib/work-activity";
+import { YuriSurface } from "./yuri-surface";
+import { DailyBalanceGhost } from "./calendar-ghost";
+import { dayBalance, duration, hasWeekSnapshot, homeBriefing, weeklyWorkStatus, weekdays, workDayGap, type BriefingData } from "./home-briefing";
 import styles from "./unified-home.module.css";
 
-type RoutineSummary = {
-  name: string | null;
-  timerState: "running" | "paused" | null;
-  elapsedSeconds: number;
-  todaySeconds: number;
-  weekSeconds: number;
-  weekGoalMinutes: number;
-  weekSessions: number;
-  days: number[];
-};
-
-type WorkSummary = {
-  state: "loading" | "unpaired" | "online" | "offline";
-  hasData: boolean;
-  totalMs: number;
-  requests: number;
-  tokens: number | null;
-  synced: number;
-  days: number[];
-};
-
-type Props = {
-  ready: boolean;
-  routineError: boolean;
-  routine: RoutineSummary;
-  work: WorkSummary;
-  todayKey: string;
+type Props = BriefingData & {
+  onNavigate: (route: string) => void;
   onOpenGuide: () => void;
 };
 
-const topics = [
-  { id: "overview", label: "한눈에", icon: Layers2 },
-  { id: "routine", label: "Life 현황은?", icon: CircleDot },
-  { id: "work", label: "AI 작업은?", icon: MessagesSquare },
-] as const;
-type Topic = typeof topics[number]["id"];
-// Keep the same localized duration as the detail page while giving the numerals more weight.
-function Duration({ value }: { value: string }) {
-  return <strong>{value.split(" ").map((part, index) => {
+const monthDay = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric" });
+const fullDate = new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "long", day: "numeric" });
+const localNoon = (key: string) => new Date(key + "T12:00:00");
+const balanceLabels = {
+  life: "Life만 기록", work: "Work만 기록", balanced: "균형 · 각각 40~60%",
+  mixed: "Life와 Work 모두 기록", empty: "기록 없음", unknown: "균형 확인 전",
+} as const;
+
+function dayMotionStyle(dateKey: string, weekdayIndex: number) {
+  // Derive a repeatable rhythm from the ISO date so timer updates never reshuffle the ghosts.
+  const dayNumber = Math.abs(Date.parse(dateKey) / 86_400_000);
+  const durationMs = 3400 + (dayNumber * 647) % 1800;
+  const phaseMs = (dayNumber * 1699) % 3301;
+  return {
+    "--float-duration": `${durationMs}ms`,
+    "--float-delay": `-${phaseMs}ms`,
+    "--burst-phase": `${-weekdayIndex * 1.4}s`,
+  } as CSSProperties;
+}
+
+function Duration({ ms }: { ms: number }) {
+  return <strong className={styles.duration}>{formatElapsed(ms).split(" ").map((part, i) => {
     const match = /^(\d+)(.+)$/.exec(part);
-    return <span className={styles.amountPart} key={index}>{index > 0 && " "}{match ? <>{match[1]}<small>{match[2]}</small></> : part}</span>;
+    return <span key={i}>{match ? <>{match[1]}<small>{match[2]}</small></> : part}</span>;
   })}</strong>;
 }
 
-const dateFormat = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", weekday: "long" });
-const syncFormat = new Intl.DateTimeFormat("ko-KR", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
-const number = new Intl.NumberFormat("ko-KR");
-const duration = (seconds: number) => formatElapsed(seconds * 1000);
-const weekdays = ["월", "화", "수", "목", "금", "토", "일"];
-
-function WeekStrip({ days, unit, today, name }: { days: number[]; unit: "seconds" | "ms"; today: number; name: string }) {
-  if (days.length !== 7) return null;
-  const peak = Math.max(0, ...days.slice(0, today + 1));
-  return <ol className={styles.weekStrip} aria-label={name + " 요일별 시간, 가장 긴 날 기준"}>{weekdays.map((day, i) => {
-    const future = i > today;
-    const ms = unit === "seconds" ? days[i] * 1000 : days[i];
-    const label = day + "요일 · " + (future ? "집계 전" : formatElapsed(ms));
-    return <li key={day} title={label} aria-label={label} data-future={future || undefined} aria-current={i === today ? "date" : undefined}>
-      <span className={styles.dayTrack} aria-hidden="true">
-        {!future && days[i] > 0 && <i style={{ height: (100 * days[i] / peak) + "%" }} />}
-      </span>
-      <small aria-hidden="true">{day}</small>
-    </li>;
-  })}</ol>;
+function DailyComparison({ todayKey, routine, work, ready, routineError }: BriefingData) {
+  const [selection, setSelection] = useState<string | null>(null);
+  if (!ready) return <section className={styles.panel} aria-busy="true"><h2>요일별 기록</h2></section>;
+  const { start, end } = weekRange(todayKey);
+  const selectedKey = selection && selection >= start && selection <= end && selection <= todayKey ? selection : todayKey;
+  const monday = localNoon(start);
+  const status = weeklyWorkStatus(work, todayKey);
+  const hasWorkWeek = hasWeekSnapshot(work, todayKey);
+  const dates = weekdays.map((label, i) => {
+    const day = new Date(monday);
+    day.setDate(day.getDate() + i);
+    const key = workDateKey(day.getTime());
+    const future = key > todayKey;
+    const gap = workDayGap(work, key, i);
+    const lifeMs = future || routineError ? null : routine.days[i] * 1000;
+    const workMs = future || !hasWorkWeek || gap ? null : work.activeDays[i];
+    const partialWork = workMs !== null && work.daysWithPartialDuration[i];
+    const balance = future ? "empty" : dayBalance(lifeMs, workMs, partialWork);
+    const lifeLabel = lifeMs === null ? "기록 미확인" : formatElapsed(lifeMs);
+    const workLabel = workMs !== null ? formatElapsed(workMs) + (partialWork ? " (일부 집계)" : "") : !hasWorkWeek ? status.label : gap ?? "시간 미확인";
+    return { key, label, day, future, lifeMs, workMs, lifeLabel, workLabel, partialWork, balance };
+  });
+  const peak = Math.max(1, ...dates.flatMap(day => [day.lifeMs ?? 0, day.workMs ?? 0]));
+  const selected = dates.find(day => day.key === selectedKey)!;
+  return <section className={styles.panel} aria-labelledby="daily-title">
+    <div className={styles.panelHead}>
+      <h2 id="daily-title">요일별 기록</h2>
+      <div className={styles.legend}><span>Life</span><span data-kind="balanced">균형</span><span data-kind="work">Work</span></div>
+    </div>
+    <div className={styles.chart} role="group" aria-label="요일을 선택해 두 기록 비교하기">
+      {dates.map((day, index) => <button key={day.key} type="button" disabled={day.future} aria-pressed={day.key === selectedKey}
+        style={dayMotionStyle(day.key, index)}
+        aria-controls="day-reading" aria-current={day.key === todayKey ? "date" : undefined}
+        aria-label={monthDay.format(day.day) + " " + day.label + "요일, " + (day.future ? "예정" : balanceLabels[day.balance] + ", Life " + day.lifeLabel + ", Work " + day.workLabel)}
+        onClick={() => setSelection(day.key)}>
+        <DailyBalanceGhost className={styles.dayGhost} date={day.key} lifeMs={day.lifeMs} workMs={day.workMs} peakMs={peak} balance={day.balance} partialWork={day.partialWork} />
+        <span className={styles.weekday}>{day.label}</span>
+      </button>)}
+    </div>
+    <div id="day-reading" className={styles.dayReading} aria-live="polite" aria-atomic="true">
+      <div className={styles.dayMeta}><time dateTime={selected.key}>{monthDay.format(selected.day)} {selected.label}요일</time>
+        <small>{balanceLabels[selected.balance]}</small></div>
+      <span>Life <b>{selected.lifeLabel}</b></span><span>Work <b>{selected.workLabel}</b></span>
+    </div>
+  </section>;
 }
 
-function routineBriefing(routine: RoutineSummary, detailed: boolean) {
-  if (routine.timerState && routine.name) {
-    return routine.timerState === "running" ? `지금 ‘${routine.name}’에 집중하고 있어요.` : `‘${routine.name}’ 타이머가 잠시 쉬고 있어요.`;
-  }
-  if (detailed && routine.weekGoalMinutes) {
-    const remaining = Math.max(0, routine.weekGoalMinutes * 60 - routine.weekSeconds);
-    if (remaining === 0) return `이번 주 목표 ${number.format(routine.weekGoalMinutes)}분을 채웠어요.`;
-    if (routine.weekSessions) return `이번 주 ${number.format(routine.weekSessions)}회 실천했고, 목표까지 ${duration(remaining)} 남았어요.`;
-  }
-  if (routine.todaySeconds > 0) return `오늘 루틴에 ${duration(routine.todaySeconds)} 집중했어요.`;
-  return routine.name ? `‘${routine.name}’ 루틴으로 오늘을 시작해 볼까요?` : "Life에서 첫 루틴을 만들어 보세요.";
-}
-
-function workBriefing(work: WorkSummary, detailed: boolean) {
-  if (!work.hasData) {
-    if (work.state === "unpaired") return "AI를 연결하면 작업 시간도 이곳에 모여요.";
-    if (work.state === "offline") return "연결기가 오프라인이에요. Work에서 연결 상태를 확인해 주세요.";
-    return "AI 작업 기록을 확인하고 있어요.";
-  }
-  const prefix = work.state === "offline" ? "마지막 동기화 기준으로 " : "";
-  if (work.requests === 0) return prefix + "이번 주 기록된 AI 요청은 아직 없어요.";
-  if (detailed && work.tokens !== null) {
-    return `${prefix}이번 주 요청 ${number.format(work.requests)}건에서 ${number.format(work.tokens)}토큰이 보고됐어요.`;
-  }
-  return `${prefix}이번 주 AI 요청 ${number.format(work.requests)}건이 기록됐어요.`;
-}
-
-export function UnifiedHome({ ready, routineError, routine, work, todayKey, onOpenGuide }: Props) {
-  const [topic, setTopic] = useState<Topic>("overview");
-  const routineKnown = ready && !routineError;
-  const routineNote = routineError ? "루틴 저장 상태를 확인해 주세요." : "루틴 기록을 불러오고 있어요.";
-  const routineText = routineKnown ? routineBriefing(routine, topic === "routine") : routineNote;
-  const workText = workBriefing(work, topic === "work");
-  const progress = routineKnown && routine.weekGoalMinutes > 0
-    ? Math.min(100, Math.floor(100 * routine.weekSeconds / (60 * routine.weekGoalMinutes))) : null;
-  const syncText = work.state === "offline" && work.synced > 0 ? `${syncFormat.format(work.synced)} 기준 · 오프라인` : null;
-  const workUnavailable = work.state === "unpaired" ? "연결 전" : work.state === "offline" ? "오프라인" : "확인 중";
-  const today = new Date(todayKey + "T12:00:00");
-  const weekday = (today.getDay() + 6) % 7;
+export function UnifiedHome({ ready, routineError, routine, work, todayKey, onNavigate, onOpenGuide }: Props) {
+  const data = { ready, routineError, routine, work, todayKey };
+  const workStatus = weeklyWorkStatus(work, todayKey);
+  const lifeKnown = ready && !routineError;
   const week = weekRange(todayKey);
-  const title = topic === "routine" ? "Life 브리핑" : topic === "work" ? "AI 작업 브리핑" : "오늘의 브리핑";
-
+  const weekFormat = week.start.slice(0, 4) === week.end.slice(0, 4) ? monthDay : fullDate;
+  const lifeNote = routine.timerState ? (routine.timerState === "running" ? "집중 중 " : "일시정지 ") + duration(routine.elapsedSeconds) : "저장한 루틴 " + routine.weekSessions.toLocaleString("ko-KR") + "회";
   return <main className={styles.home}>
     <div className={styles.content}>
-      <section className={styles.briefing} aria-labelledby="home-heading" data-topic={topic}>
-        <div className={styles.mascotArea} aria-hidden="true">
-          <span className={styles.ripples} />
-          <img src="/yuri-briefing.webp" width="580" height="549" alt="" fetchPriority="high" className={styles.mascot} />
-        </div>
-        <div className={styles.briefContent}>
-          <div className={styles.date}><AudioLines size={16} aria-hidden="true" /><time dateTime={ready ? todayKey : undefined}>{ready ? dateFormat.format(today) : "오늘"}</time></div>
-          <h1 id="home-heading">{title}</h1>
-          <div id="home-briefing-answer" className={styles.reply} aria-live="polite" aria-atomic="true">
-            {topic !== "work" && <p data-kind="routine">{routineText}</p>}
-            {topic !== "routine" && <p data-kind="work">{workText}</p>}
+      <section className={styles.hero} aria-labelledby="home-heading">
+        <header className={styles.mast}>
+          <div>
+            <p className={styles.date}>{ready ? weekFormat.formatRange(localNoon(week.start), localNoon(week.end)) : "이번 주"}</p>
+            <h1 id="home-heading">이번 주, 나와 일</h1>
           </div>
-          <div className={styles.prompts} role="group" aria-label="유리의 브리핑 주제">
-            {topics.map(({ id, label, icon: Icon }) => <button type="button" key={id} aria-pressed={topic === id}
-              aria-controls="home-briefing-answer" onClick={() => setTopic(id)}><Icon size={15} aria-hidden="true" />{label}</button>)}
+          <div className={styles.portrait} aria-hidden="true">
+            <img src="/yuri-briefing.webp" width="580" height="549" alt="" fetchPriority="high" />
           </div>
+        </header>
+        <nav className={styles.pair} aria-label="이번 주 시간 비교와 상세 보기">
+          <a href="#life" data-space="routine" className={styles.timeCard} aria-labelledby="home-life-space home-life" aria-describedby="home-life-time home-life-note">
+            <div className={styles.cardTop}><span id="home-life-space"><Leaf size={16} aria-hidden="true" />Life</span><ArrowRight size={17} aria-hidden="true" /></div>
+            <h2 id="home-life">나를 위해 쓴 시간</h2>
+            <div id="home-life-time" className={styles.metric}>{lifeKnown ? <Duration ms={routine.weekSeconds * 1000} /> : <strong className={styles.state}>{routineError ? "기록 미확인" : "확인 중"}</strong>}</div>
+            <small id="home-life-note">{lifeKnown ? lifeNote : "기기에 저장한 루틴 기준"}</small>
+          </a>
+          <a href="#work" data-space="work" className={styles.timeCard} aria-labelledby="home-work-space home-work" aria-describedby="home-work-time home-work-note">
+            <div className={styles.cardTop}><span id="home-work-space"><BriefcaseBusiness size={16} aria-hidden="true" />Work</span><ArrowRight size={17} aria-hidden="true" /></div>
+            <h2 id="home-work">일에 쓴 시간</h2>
+            <div id="home-work-time" className={styles.metric}>{workStatus.activeMs !== null ? <Duration ms={workStatus.activeMs} /> : <strong className={styles.state}>{workStatus.label}</strong>}</div>
+            <small id="home-work-note">연결한 AI 작업 기준</small>
+          </a>
+        </nav>
+        <div className={styles.reflection} aria-live="polite">
+          <YuriSurface card={homeBriefing("overview", data)} onAction={onNavigate} tone="home" />
         </div>
       </section>
-      <div className={styles.sectionHead}>
-        <h2 id="home-spaces">이번 주 기록</h2>
-        {ready && <span>
-          <time dateTime={week.start}>{week.start.slice(5).replace("-", ".")}</time>
-          {" – "}
-          <time dateTime={week.end}>{week.end.slice(5).replace("-", ".")}</time>
-        </span>}
-      </div>
-      <nav className={styles.cards} aria-labelledby="home-spaces">
-        <a href="#life" className={styles.card} data-space="routine" aria-labelledby="home-routine" aria-describedby="home-routine-time home-routine-stats">
-          <div className={styles.cardHead}>
-            <span className={styles.spaceIcon}><YuriWater className={styles.routineIcon} progress={progress ?? 0} appIcon outlined /></span>
-            <h3 id="home-routine">Life<span className={styles.srOnly}> 상세 보기</span></h3>
-            <span className={styles.open}><ArrowRight size={17} aria-hidden="true" /></span>
-          </div>
-          <div className={styles.cardBody}>
-            <div id="home-routine-time" className={styles.metric}><span>집중 시간</span><Duration value={routineKnown ? duration(routine.weekSeconds) : "—"} /></div>
-            {routineKnown && <WeekStrip days={routine.days} unit="seconds" today={weekday} name="Life" />}
-          </div>
-          <div id="home-routine-stats" className={styles.foot}>
-            {routineKnown ? <>
-              <span>{routine.timerState ? <>{routine.timerState === "running" ? "집중 중" : "일시정지"} <b>{duration(Math.floor(routine.elapsedSeconds))}</b></> : <>오늘 <b>{duration(routine.todaySeconds)}</b></>}</span>
-              {progress !== null ? <span>주간 달성률 <b>{number.format(progress)}%</b></span> : <span>이번 주 <b>{number.format(routine.weekSessions)}회</b></span>}
-            </> : <span>{routineNote}</span>}
-          </div>
-        </a>
-        <a href="#work" className={styles.card} data-space="work" aria-labelledby="home-work" aria-describedby="home-work-time home-work-stats">
-          <div className={styles.cardHead}>
-            <span className={styles.spaceIcon}><Bot size={22} strokeWidth={1.8} aria-hidden="true" /></span>
-            <h3 id="home-work">Work<span className={styles.srOnly}> 상세 보기</span></h3>
-            <span className={styles.open}><ArrowRight size={17} aria-hidden="true" /></span>
-          </div>
-          <div className={styles.cardBody}>
-            <div id="home-work-time" className={styles.metric}><span>AI 작업 시간</span>
-              {work.hasData ? <Duration value={formatElapsed(work.totalMs)} /> : <strong className={styles.unavailable}>{workUnavailable}</strong>}
-            </div>
-            {work.hasData && <WeekStrip days={work.days} unit="ms" today={weekday} name="Work" />}
-          </div>
-          <div id="home-work-stats" className={styles.foot}>
-            {work.hasData ? <><span>요청 <b>{number.format(work.requests)}건</b></span><span>보고된 토큰 <b>{work.tokens === null ? "—" : number.format(work.tokens)}</b></span></> : <span>{work.state === "unpaired" ? "Work에서 에이전트를 연결해 보세요." : work.state === "offline" ? "연결기 상태를 확인해 주세요." : "작업 기록을 불러오고 있어요."}</span>}
-          </div>
-          {syncText && <small className={styles.sync}>{syncText}</small>}
-        </a>
-      </nav>
-      <button id="home-guide-trigger" type="button" className={styles.guideLink} onClick={onOpenGuide} aria-haspopup="dialog">
-        <BookOpen size={16} aria-hidden="true" />사용 가이드
-      </button>
+
+      <DailyComparison {...data} />
+      <button id="home-guide-trigger" type="button" className={styles.guideLink} onClick={onOpenGuide} aria-haspopup="dialog"><BookOpen size={16} aria-hidden="true" />사용 가이드</button>
     </div>
   </main>;
 }

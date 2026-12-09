@@ -12,6 +12,37 @@ export type WorkRun = {
   key: string; provider: Provider; start?: WorkEvent; end?: WorkEvent;
 };
 export type Period = "today" | "week" | "all";
+export type WorkDay = { start: number; end: number };
+
+export function workDateKey(at: number) {
+  const date = new Date(at);
+  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+}
+
+export function workDayBounds(key?: string): WorkDay | undefined {
+  if (!key || !/^\d{4}-\d{2}-\d{2}$/.test(key)) return;
+  const start = new Date(key + "T00:00:00");
+  if (workDateKey(start.getTime()) !== key) return;
+  const end = new Date(start);
+  end.setDate(end.getDate() + 1);
+  return { start: start.getTime(), end: end.getTime() };
+}
+
+export function parseWorkTaskRoute(hash: string): { taskDay?: string; chatKey: string } | null {
+  if (hash === "#work/tasks") return { chatKey: "" };
+  const dated = /^#work\/tasks\/([^/]+)(?:\/chat\/(.+))?$/.exec(hash);
+  if (dated && !workDayBounds(dated[1])) return { chatKey: "" };
+  if (!dated && !hash.startsWith("#work/chat/")) return null;
+  const encoded = dated ? dated[2] : hash.slice("#work/chat/".length);
+  let chatKey = "";
+  try { chatKey = decodeURIComponent(encoded || ""); } catch { /* Keep the task list available. */ }
+  return { taskDay: dated?.[1], chatKey };
+}
+
+export function peakDayIndices(totals: readonly number[]) {
+  const peak = Math.max(0, ...totals);
+  return peak > 0 ? totals.flatMap((total, i) => total === peak ? [i] : []) : [];
+}
 
 export type WorkConversation = {
   key: string; title: string; provider: Provider; identified: boolean;
@@ -54,6 +85,20 @@ function measuredInterval({ start, end }: WorkRun, now: number): [number, number
   }
 }
 
+// A completed interval can contribute time to several days. Its tokens belong
+// only to the day of completion, including a completion at exactly midnight.
+export function workOnDay(run: WorkRun, day: WorkDay, now: number) {
+  const inDay = (event?: WorkEvent) => !!event && event.at >= day.start && event.at < day.end && event.at <= now;
+  const span = measuredInterval(run, now);
+  const elapsed = span ? Math.max(0, Math.min(span[1], day.end) - Math.max(span[0], day.start)) : null;
+  const ended = inDay(run.end);
+  return {
+    visible: inDay(run.start) || ended || (elapsed ?? 0) > 0,
+    elapsed,
+    tokens: ended ? run.end?.tokens ?? null : null,
+  };
+}
+
 function activeTime(intervals: [number, number][]) {
   let active = 0, cursor = -Infinity;
   for (const [left, right] of intervals.sort((a, b) => a[0] - b[0])) {
@@ -67,29 +112,40 @@ export function weeklyWorkReport(runs: WorkRun[], provider: string, now: number,
   const today = new Date(now);
   const monday = today.getDate() - (today.getDay() + 6) % 7 + 7 * weekOffset;
   const midnight = (day: number) => new Date(today.getFullYear(), today.getMonth(), day).getTime();
-  const days = Array.from({ length: 7 }, (_, i) => ({
+  const buckets = Array.from({ length: 7 }, (_, i) => ({
     start: midnight(monday + i), end: midnight(monday + i + 1), total: 0,
+    requests: 0, measuredRequests: 0, intervals: [] as [number, number][],
   }));
 
-  const from = days[0].start, until = days[6].end;
-  const inWeek = (event?: WorkEvent) => event && from <= event.at && event.at < until && event.at <= now;
-  const intervals: [number, number][] = [];
-  let requests = 0, tokens: number | null = null;
+  const week = { start: buckets[0].start, end: buckets[6].end };
+  let requests = 0, measuredRequests = 0, tokens: number | null = null;
   for (const run of runs) {
     if (provider !== "all" && run.provider !== provider) continue;
-    const interval = measuredInterval(run, now);
-    const overlaps = interval && interval[1] > from && interval[0] < until;
-    if (overlaps || inWeek(run.start) || inWeek(run.end)) requests++;
-    // Providers report tokens on completion; only elapsed time is divided between weeks.
-    if (inWeek(run.end) && run.end.tokens != null) tokens = (tokens ?? 0) + run.end.tokens;
-    if (!overlaps) continue;
-    const [start, end] = interval;
-    intervals.push([Math.max(start, from), Math.min(end, until)]);
-    for (const day of days) {
-      day.total += Math.max(0, Math.min(end, day.end) - Math.max(start, day.start));
+    const usage = workOnDay(run, week, now);
+    if (!usage.visible) continue;
+    requests++;
+    if (usage.elapsed !== null) measuredRequests++;
+    if (usage.tokens !== null) tokens = (tokens ?? 0) + usage.tokens;
+    for (const day of buckets) {
+      const daily = workOnDay(run, day, now);
+      if (!daily.visible) continue;
+      day.requests++;
+      if (daily.elapsed === null) continue;
+      day.measuredRequests++;
+      day.total += daily.elapsed;
+      if (daily.elapsed > 0) {
+        day.intervals.push([Math.max(run.start!.at, day.start), Math.min(run.end!.at, day.end)]);
+      }
     }
   }
-  return { days, total: days.reduce((sum, day) => sum + day.total, 0), active: activeTime(intervals), requests, tokens };
+  const days = buckets.map(({ start, end, total, requests, measuredRequests, intervals }) => ({
+    start, end, total, active: activeTime(intervals), durationKnown: requests === 0 || measuredRequests > 0,
+    durationPartial: measuredRequests > 0 && measuredRequests < requests,
+  }));
+  return {
+    days, total: days.reduce((sum, day) => sum + day.total, 0), active: days.reduce((sum, day) => sum + day.active, 0),
+    requests, measuredRequests, durationKnown: requests === 0 || measuredRequests > 0, tokens,
+  };
 }
 
 export function weeklyWorkUsage(runs: WorkRun[], provider: string, now: number, weekOffset = 0) {
@@ -150,7 +206,7 @@ function conversationLabel(runs: WorkRun[], conversationId: string, now: number)
   return name || firstTitle || chatDate.format(firstAt) + " 채팅";
 }
 
-export function groupConversations(runs: WorkRun[], period: Period, provider: string, now: number): WorkConversation[] {
+export function groupConversations(runs: WorkRun[], period: Period | WorkDay, provider: string, now: number): WorkConversation[] {
   const chats = new Map<string, { id?: string; runs: WorkRun[] }>();
   for (const run of runs) {
     if (provider !== "all" && run.provider !== provider) continue;
@@ -163,7 +219,8 @@ export function groupConversations(runs: WorkRun[], period: Period, provider: st
   }
   const conversations: WorkConversation[] = [];
   for (const [key, chat] of chats) {
-    const { visible, total, tokens } = workSummary(chat.runs, period, provider, now);
+    const { visible, total, tokens } = typeof period === "string" ? workSummary(chat.runs, period, provider, now)
+      : summarizeDay(chat.runs, period, now);
     if (!visible.length) continue;
     const requests = visible.sort((a, b) => (b.end ?? b.start).at - (a.end ?? a.start).at || a.key.localeCompare(b.key));
     conversations.push({
@@ -174,6 +231,20 @@ export function groupConversations(runs: WorkRun[], period: Period, provider: st
     });
   }
   return conversations.sort((a, b) => b.latestAt - a.latestAt || a.key.localeCompare(b.key));
+}
+
+function summarizeDay(runs: WorkRun[], day: WorkDay, now: number) {
+  const visible: WorkRun[] = [];
+  let total = 0, tokens: number | null = null;
+  for (const run of runs) {
+    const observed = run.end && run.end.at > now ? { ...run, end: undefined } : run;
+    const usage = workOnDay(observed, day, now);
+    if (!usage.visible) continue;
+    visible.push(observed);
+    total += usage.elapsed ?? 0;
+    if (usage.tokens !== null) tokens = (tokens ?? 0) + usage.tokens;
+  }
+  return { visible, total, tokens };
 }
 
 export const humanWorkdayMs = 8 * 60 * 60 * 1000;

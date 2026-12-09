@@ -29,6 +29,8 @@
 .period { display:flex; border-radius:12px; padding:3px; background:#f6eeea; }
 .period button { background:transparent; padding:7px 13px; min-height:34px; border-radius:9px; color:#785d55; font-size:12px; font-weight:600; }
 .period button[aria-pressed=true] { background:#fff; color:var(--accent); box-shadow:0 1px 4px #612a181f; }
+.dateFilter { display:flex; align-items:center; flex-wrap:wrap; gap:8px; font-size:12px; color:var(--ink); }
+.dateFilter a { display:inline-flex; align-items:center; min-height:36px; padding-inline:9px; border-radius:8px; color:var(--accent); background:#f6eeea; text-decoration:none; font-weight:650; }
 .workdayBasis { margin-top:12px; border-top:1px solid var(--rim); font-size:12px; color:var(--muted); }
 .workdayBasis summary { cursor:pointer; padding:12px 0 3px; font-weight:650; color:var(--ink); }
 .workdayBasis summary span { display:inline-block; margin-inline-start:6px; font-weight:500; color:var(--muted); }

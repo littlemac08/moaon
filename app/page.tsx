@@ -4,6 +4,9 @@ import { weekRange, weeklySeconds } from "../lib/weekly.mjs";
 import { planMomentTimeline } from "../lib/moment-timeline.mjs";
 import { Duck } from "./components/duck";
 import { GhostNavigation, type GhostView } from "./components/ghost-navigation";
+import { weeklyDockBalance, type BriefingData } from "./components/home-briefing";
+import { LifeBriefing } from "./components/life-briefing";
+import { parseWorkTaskRoute } from "../lib/work-activity";
 import { RoutinePicker } from "./components/routine-picker";
 import { RoutineControls } from "./components/routine-controls";
 import { FocusSession } from "./components/focus-session";
@@ -136,23 +139,18 @@ const guideSeenKey = "moaon-yuri-guide-v1";
 
 function resolveScreen(locationHash: string) {
   const hash = locationHash.replace(/^#routine(?=\/|$)/, "#life");
-  const chatPrefix = "#work/chat/";
-  const isChat = hash.startsWith(chatPrefix);
-  const workMode = ["#work", "#work/tasks", "#work/agents"].includes(hash) || isChat;
+  const workTask = parseWorkTaskRoute(hash);
+  const workMode = hash === "#work" || hash === "#work/agents" || !!workTask;
   const lifeMode = ["#life", "#life/history", "#life/moments"].includes(hash);
-  const workPanel: WorkPanel = hash === "#work/agents" ? "agents" : hash === "#work/tasks" || isChat ? "tasks" : "activity";
-  let workChat = "";
-  if (isChat) {
-    try { workChat = decodeURIComponent(hash.slice(chatPrefix.length)); }
-    catch { /* A malformed deep link can still open the task list. */ }
-  }
+  const workPanel: WorkPanel = hash === "#work/agents" ? "agents" : workTask ? "tasks" : "activity";
   const tab = hash === "#life/history" ? "history" : hash === "#life/moments" ? "moments" : "today";
-  return { route: lifeMode || workMode ? hash : "#home", homeMode: !lifeMode && !workMode, workMode, workPanel, workChat, tab };
+  return { route: lifeMode || workMode ? hash : "#home", homeMode: !lifeMode && !workMode, workMode, workPanel,
+    workChat: workTask?.chatKey ?? "", taskDay: workTask?.taskDay, tab };
 }
 
 export default function Home() {
   const [hash, setHash] = useState("");
-  const { route, homeMode, workMode, workPanel, workChat, tab } = useMemo(() => resolveScreen(hash), [hash]);
+  const { route, homeMode, workMode, workPanel, workChat, taskDay, tab } = useMemo(() => resolveScreen(hash), [hash]);
   const [workDock, setWorkDock] = useState<HTMLDivElement | null>(null);
   const [sessionView, setSessionView] = useState<SessionView | null>(null);
   const fullscreenOpen = sessionView !== null;
@@ -196,7 +194,7 @@ export default function Home() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Tab") {
         const dialog = document.querySelector<HTMLElement>(".fullscreen-focus");
-        const controls = Array.from(dialog?.querySelectorAll<HTMLElement>("button:not(:disabled), a[href]") || []);
+        const controls = Array.from(dialog?.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled), a[href]") || []);
         if (!controls.length) return;
         const current = controls.indexOf(document.activeElement as HTMLElement);
         if (event.shiftKey && current <= 0) { event.preventDefault(); controls[controls.length - 1].focus(); }
@@ -219,7 +217,7 @@ export default function Home() {
   const [preferSelectedMission, setPreferSelectedMission] = useState(false);
   const [timer, setTimer] = useState<Timer | null>(null);
   const [ready, setReady] = useState(false);
-  const workConnection = useWorkConnection(ready && (homeMode || workMode));
+  const workConnection = useWorkConnection(ready && route !== "#life/moments");
   const [storageProblem, setStorageProblem] = useState<"invalid" | "conflict" | "unavailable" | null>(null);
   const lastStored = useRef<string | null>(null);
   const [pastGoals, setPastGoals] = useState<Record<string, number>>({});
@@ -386,7 +384,7 @@ export default function Home() {
     const days = Array<number>(7).fill(0);
     let weekSessions = 0;
     for (const log of logs) {
-      if (log.date < currentWeek.start || log.date > currentWeek.end || log.seconds <= 0) continue;
+      if (log.date < currentWeek.start || log.date > todayKey || log.seconds <= 0) continue;
       days[(new Date(log.date + "T12:00:00").getDay() + 6) % 7] += log.seconds;
       weekSessions++;
       const entry = recorded.get(log.routineId);
@@ -399,10 +397,14 @@ export default function Home() {
       return { ...routine, seconds };
     });
     const archived = Array.from(recorded, ([id, entry]) => ({ id, ...entry, icon: -1, color: "archived", minutes: null }));
+    const weekCards = [...registeredRoutines, ...archived];
+    let highlight: { name: string; seconds: number } | undefined;
+    for (const card of weekCards) {
+      if (card.seconds > (highlight?.seconds ?? 0)) highlight = { name: card.name, seconds: card.seconds };
+    }
     const todayIndex = (new Date(todayKey + "T12:00:00").getDay() + 6) % 7;
-    return { registeredRoutines, weekCards: [...registeredRoutines, ...archived],
-      routineCounts: { days, weekSessions, todaySeconds: days[todayIndex] } };
-  }, [routines, logs, todayKey, currentWeek.start, currentWeek.end]);
+    return { registeredRoutines, weekCards, routineCounts: { days, weekSessions, highlight, todaySeconds: days[todayIndex] } };
+  }, [routines, logs, todayKey, currentWeek.start]);
   const total = weekCards.reduce((sum, card) => sum + card.seconds, 0);
   const currentGoal = routines.reduce((s, r) => s + r.minutes, 0);
   const goalFor = (date: string) => pastGoals[weekRange(date).start] ?? currentGoal;
@@ -813,6 +815,40 @@ export default function Home() {
   function navigateTo(id: string) {
     goTo(workMode ? id === "activity" ? "#work" : "#work/" + id : id === "today" ? "#life" : "#life/" + id);
   }
+  function navigateFromHome(target: string) {
+    if (target === "#life/history") {
+      setSelected(todayKey);
+      setCalendarYear(weekYear(todayKey));
+      setCalendarMonth(todayKey.slice(0, 7));
+    }
+    goTo(target);
+  }
+  function actOnLifeBriefing(action: string) {
+    closeGhost();
+    switch (action) {
+      case "session": launchSession(); break;
+      case "create": openGoal(undefined, true); break;
+      case "record": openManual(); break;
+      case "backup": setModal("backup"); break;
+      case "moment": {
+        const log = logs.find(entry => entry.date === selected && entry.seconds > 0);
+        if (log) openRecordMoment(log);
+        break;
+      }
+      case "history":
+        if (tab === "history") {
+          requestAnimationFrame(() => {
+            document.getElementById("history-records")?.scrollIntoView({ block: "start" });
+            document.getElementById("history-week-title")?.focus({ preventScroll: true });
+          });
+        } else {
+          setCalendarYear(weekYear(selected));
+          setCalendarMonth(selected.slice(0, 7));
+          goTo("#life/history");
+        }
+        break;
+    }
+  }
   const previousAway = useRef(ghostAway);
   useEffect(() => {
     if (ghostAway === previousAway.current) return;
@@ -820,7 +856,14 @@ export default function Home() {
     if (ghostAway) backRef.current?.focus({ preventScroll: true });
     else document.querySelector<HTMLButtonElement>("[data-ghost-trigger]")?.focus({ preventScroll: true });
   }, [ghostAway]);
-  const ghostNavigation = <GhostNavigation space={homeMode ? "home" : workMode ? "work" : "life"} route={route}
+  const briefingData: BriefingData = {
+    ready, todayKey, routineError: !!storageProblem, work: workConnection.summary,
+    routine: { ...routineCounts, name: focus?.name ?? null, timerState, elapsedSeconds: Math.floor(elapsed),
+      weekSeconds: total, weekGoalMinutes: goal },
+  };
+  const ghostNavigation = <GhostNavigation space={homeMode ? "home" : workMode ? "work" : "life"} route={route} briefingData={briefingData}
+    balance={weeklyDockBalance(ready && !storageProblem ? total * 1000 : null, workConnection.summary, todayKey)}
+    showLifeBriefing={ready && !fullscreenOpen}
     away={ghostAway} disabled={busy || !!modal || guideOpen} progress={workMode ? workShare : progress}
     hintsEnabled={ready && !fullscreenOpen && !toast && timerState !== "running"}
     view={ghostView} onViewChange={changeGhostView} onNavigate={goTo}>
@@ -828,6 +871,9 @@ export default function Home() {
       onChoose={id => { closeGhost(); selectMission(id); }}
       onCreate={() => { closeGhost(); openGoal(undefined, true); }} />}
     {ghostView === "agents" && <div ref={setWorkDock} />}
+    {ghostView === "briefing" && <LifeBriefing history={tab === "history"} today={todayKey} date={selected} logs={logs}
+      weekGoalMinutes={goalFor(selected)} routine={registeredRoutines.find(r => r.id === focus?.id)} timer={timerState}
+      storageProblem={!!storageProblem} onAction={actOnLifeBriefing} />}
   </GhostNavigation>;
   const todayStorageWarning = tab === "today" && storageProblem !== null;
   const backupLabel = todayStorageWarning ? "저장 중지 · 데이터 관리" : "데이터 관리";
@@ -839,10 +885,8 @@ export default function Home() {
     <button type="button" onClick={() => window.location.reload()}>새로고침</button>
   </div>;
   return <>
-    {homeMode ? <UnifiedHome ready={ready} todayKey={todayKey} routineError={!!storageProblem}
-    onOpenGuide={() => { setGhostView("closed"); setReplayingGuide(true); }}
-    routine={{ ...routineCounts, name: focus?.name ?? null, timerState, elapsedSeconds: Math.floor(elapsed),
-      weekSeconds: total, weekGoalMinutes: goal }} work={workConnection.summary} /> : (
+    {homeMode ? <UnifiedHome {...briefingData} onNavigate={navigateFromHome}
+      onOpenGuide={() => { setGhostView("closed"); setReplayingGuide(true); }} /> : (
     <div className={workMode ? "app-shell work-mode" : "app-shell"}>
       <aside className="sidebar" inert={fullscreenOpen}>
         <a className="brand" href="#home" aria-label="모아온 홈" onClick={event => { if (busy) event.preventDefault(); }}>
@@ -916,7 +960,7 @@ export default function Home() {
         </header>
         {!workMode && tab !== "today" && storageWarning}
         <div ref={pageContentRef} className={workMode ? "page-content work-content" : tab === "history" ? `page-content ${historyStyles.content}` : "page-content"}>
-          {workMode ? <WorkSpace panel={workPanel} chatKey={workChat} dock={workDock} connection={workConnection} onShareChange={setWorkShare} onAgentSelected={closeGhost} /> : <>
+          {workMode ? <WorkSpace panel={workPanel} chatKey={workChat} taskDay={taskDay} dock={workDock} connection={workConnection} onShareChange={setWorkShare} onAgentSelected={closeGhost} /> : <>
           {tab === "moments" && momentStep === 0 && <div className={historyStyles.bannerFrame}><PageHeading /></div>}
           {tab === "today" && (
             <>
@@ -1033,7 +1077,7 @@ export default function Home() {
               <div className={`${historyStyles.overview} ${historyStyles.recordPage}`} id="history-records">
                 <section className={`card history-detail ${historyStyles.detail}`} id="history-detail" aria-labelledby="history-week-title">
                   <div className="section-heading">
-                    <h2 id="history-week-title">
+                    <h2 id="history-week-title" tabIndex={-1}>
                       {Number(historyWeek.start.slice(5, 7))}.{historyWeek.start.slice(8)} – {Number(historyWeek.end.slice(5, 7))}.{historyWeek.end.slice(8)} 기록
                     </h2>
                     <input
@@ -1081,7 +1125,7 @@ export default function Home() {
               </div>}
               {momentStep !== 3 && <div className="moments-main">
                 {momentStep === 0 && <>
-                  <MomentSources parts={parts} clips={clips} loading={loadingClips} onAdd={selectPartFiles} onRemove={removeClip}
+                  <MomentSources parts={parts} clips={clips} loading={loadingClips} selectedRoutineId={focus?.id} onAdd={selectPartFiles} onRemove={removeClip}
                     onAssemble={assembleParts} onResume={canResumeEdit && clips.length ? () => enterMomentStep(1) : undefined} />
                 </>}
                 {momentStep === 2 && <section className="card moment-design">

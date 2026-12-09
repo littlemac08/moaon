@@ -6,7 +6,7 @@ const source = await readFile(new URL('../lib/work-activity.ts', import.meta.url
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 });
-const { agentNames, isWorkEvent, groupWork, workSummary, groupConversations, weeklyWorkUsage, weeklyWorkReport, workdayEstimate, humanWorkdayMs, workRunModels } = await import('data:text/javascript;base64,' + Buffer.from(outputText).toString('base64'));
+const { agentNames, isWorkEvent, groupWork, workSummary, groupConversations, weeklyWorkUsage, weeklyWorkReport, workdayEstimate, humanWorkdayMs, workRunModels, workDateKey, workDayBounds, workOnDay, parseWorkTaskRoute, peakDayIndices } = await import('data:text/javascript;base64,' + Buffer.from(outputText).toString('base64'));
 const minute = 60000;
 const today = new Date(2026, 11, 8).getTime();
 const weekStart = new Date(2026, 11, 2).getTime();
@@ -126,7 +126,10 @@ const weekJobs = groupWork([...events,
 const calendar = weeklyWorkUsage(weekJobs, 'all', now);
 assert.deepEqual(calendar.map(d => new Date(d.start).getDay()), [1, 2, 3, 4, 5, 6, 0]);
 assert.deepEqual(calendar.map(d => d.total / minute), [10, 24, 0, 0, 0, 0, 0]);
+assert.deepEqual(calendar.map(d => d.active / minute), [10, 15, 0, 0, 0, 0, 0]);
+assert.deepEqual(calendar.map(d => d.durationPartial), [false, true, false, false, false, false, false]);
 assert.deepEqual(weeklyWorkUsage(weekJobs, 'gemini', now).map(d => d.total / minute), [10, 10, 0, 0, 0, 0, 0]);
+assert.deepEqual(weeklyWorkUsage(weekJobs, 'gemini', now).map(d => d.active / minute), [10, 10, 0, 0, 0, 0, 0]);
 assert.equal(weeklyWorkUsage(weekJobs, 'all', now, -1)[6].end, calendar[0].start);
 
 // A request finishing on Monday at midnight belongs entirely to Sunday.
@@ -144,8 +147,12 @@ for (const month of [2, 10]) {
   const sunday = month === 2 ? 8 : 1;
   const start = new Date(2026, month, sunday).getTime();
   const end = new Date(2026, month, sunday + 1).getTime();
-  const jobs = groupWork([event('codex', 'sunday', 'start', start), event('codex', 'sunday', 'complete', end)]);
-  assert.deepEqual(weeklyWorkUsage(jobs, 'all', end, -1)[6], { start, end, total: end - start });
+  const jobs = groupWork([
+    event('codex', 'sunday', 'start', start), event('codex', 'sunday', 'complete', end),
+    event('claude', 'overlap', 'start', start + minute), event('claude', 'overlap', 'complete', start + 11 * minute),
+  ]);
+  assert.deepEqual(weeklyWorkUsage(jobs, 'all', end, -1)[6],
+    { start, end, total: end - start + 10 * minute, active: end - start, durationKnown: true, durationPartial: false });
 }
 console.log('PASS: Monday–Sunday usage, midnight allocation, provider filters, parallel requests and local date boundaries.');
 
@@ -166,8 +173,51 @@ for (const [offset, provider, total, active, requests, tokens] of [
   const week = weeklyWorkReport(crossing, provider, nextSunday, offset);
   assert.deepEqual([week.total / minute, week.active / minute, week.requests, week.tokens], [total, active, requests, tokens]);
   assert.equal(week.total, week.days.reduce((sum, day) => sum + day.total, 0));
+  assert.equal(week.active, week.days.reduce((sum, day) => sum + day.active, 0));
 }
 console.log('PASS: Selected calendar week clips cumulative and active times and assigns reported tokens to the completion week.');
+
+// A real zero-duration completion is measurable. A received request with a
+// missing endpoint is still meaningful activity but cannot establish a time.
+const zero = groupWork([event('gemini', 'instant', 'start', today), event('gemini', 'instant', 'complete', today)]);
+for (const [jobs, requests, measured, known, dayPartial] of [
+  [[], 0, 0, true, false], [partial, 3, 0, false, false],
+  [zero, 1, 1, true, false], [[...partial, ...zero], 4, 1, true, true],
+]) {
+  const report = weeklyWorkReport(jobs, 'all', now);
+  assert.deepEqual([report.requests, report.measuredRequests, report.durationKnown, report.active], [requests, measured, known, 0]);
+  assert.equal(report.days[1].durationKnown, known);
+  assert.equal(report.days[1].durationPartial, dayPartial);
+  assert.equal(report.days[0].durationKnown, true);
+}
+assert.equal(weeklyWorkReport(atWeekBoundary, 'all', nextSunday).measuredRequests, 1);
+console.log('PASS: AI work coverage distinguishes missing durations, known zero and empty weeks.');
+
+const sundayBounds = workDayBounds("2026-12-27");
+const mondayBounds = workDayBounds("2026-12-28");
+assert.equal(workDateKey(monday), "2026-12-28");
+assert.equal(sundayBounds.end, mondayBounds.start);
+assert.equal(workDayBounds("2026-02-31"), undefined);
+assert.deepEqual(parseWorkTaskRoute("#work/tasks/2026-12-27/chat/codex%2Fchat%2Fa%23b"),
+  { taskDay: "2026-12-27", chatKey: "codex/chat/a#b" });
+assert.deepEqual(parseWorkTaskRoute("#work/tasks/2026-02-31"), { chatKey: "" });
+assert.deepEqual(peakDayIndices([0, 4, 3, 4, 0]), [1, 3]);
+assert.deepEqual(peakDayIndices([0, 0]), []);
+for (const [day, provider, total, tokens, requests] of [
+  [sundayBounds, "codex", 20, null, 1], [sundayBounds, "all", 30, 0, 2],
+  [mondayBounds, "codex", 10, 18, 2], [mondayBounds, "all", 10, 18, 3],
+]) {
+  const list = groupConversations(crossing, day, provider, nextSunday);
+  assert.equal(list.reduce((sum, chat) => sum + chat.total, 0), total * minute);
+  assert.equal(list.reduce((sum, chat) => chat.tokens === null ? sum : (sum ?? 0) + chat.tokens, null), tokens);
+  assert.equal(list.flatMap(chat => chat.requests).length, requests);
+}
+const span = workOnDay(atWeekBoundary[0], mondayBounds, nextSunday);
+assert.equal(span.visible, true);
+assert.equal(span.elapsed, 0);
+const summerDay = workDayBounds("2026-03-08");
+assert.equal(summerDay.end, workDayBounds("2026-03-09").start);
+console.log('PASS: Calendar day routes, peak ties, conversation totals and midnight token allocation.');
 
 assert.deepEqual(workdayEstimate(0), { humanMs: 0, percent: 0, fill: 0 });
 assert.deepEqual(workdayEstimate(humanWorkdayMs / 11), { humanMs: 8 * 60 * minute, percent: 100, fill: 100 });
