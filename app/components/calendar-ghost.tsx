@@ -10,14 +10,9 @@ const outline = "M24 44C24 39 23 36 24 31C25 17 35 10 50 10C65 10 75 17 76 31C77
 type BalanceGhostProps = {
   date: string;
   balance: DayBalance;
-  lifeMs: number | null;
-  workMs: number | null;
-  peakMs: number;
-  partialWork: boolean;
+  progress: number | null;
   className: string;
 };
-
-const bubbleOrigins = { body: [34, 58], left: [29, 39], right: [53, 63] };
 
 function BalanceGhostFace({ balance }: { balance: DayBalance }) {
   if (balance === "work") return <g fill="currentColor">
@@ -82,45 +77,27 @@ export function WeeklyDockGhost({ balance, progress, className }: {
   </BalanceGhostCharacter>;
 }
 
-export function DailyBalanceGhost({ date, balance, lifeMs, workMs, peakMs, partialWork, className }: BalanceGhostProps) {
-  const id = `daily-yuri-${useId().replace(/:/g, "")}`;
-  const split = balance === "mixed" || balance === "unknown";
-  const hatch = `url(#${id}-unknown)`;
-  function water(ms: number | null, color: string, area: keyof typeof bubbleOrigins = "body") {
-    if (ms === 0) return null;
-    if (ms === null) return <rect width="100" height="100" fill={hatch} />;
-    if (ms >= peakMs) return <>
-      <rect width="100" height="100" fill={color} />
+export function DailyBalanceGhost({ date, balance, progress, className }: BalanceGhostProps) {
+  const hatchId = `daily-unknown-${useId().replace(/:/g, "")}`;
+  return <BalanceGhostCharacter balance={balance} className={className}
+    particles={(balance === "life" || balance === "work" || balance === "balanced") &&
+      <GhostParticles key={date + balance} date={date} mood={balance} />}
+    definitions={balance === "unknown" && <pattern id={hatchId} width="10" height="10" patternUnits="userSpaceOnUse">
+      <path d="M-2 2L2 -2 M0 10L10 0 M8 12L12 8" stroke="#b1becd" strokeWidth="1.8" />
+    </pattern>}>
+    {balance === "unknown" && <rect width="100" height="100" fill={`url(#${hatchId})`} />}
+    {progress !== null && progress > 0 && progress < 100 &&
+      <YuriWaterSurface level={89 - 79 * progress / 100} color="var(--ghost-fill)" />}
+    {progress === 100 && <>
+      <rect width="100" height="100" fill="var(--ghost-fill)" />
       <g data-water-bubbles="" fill="#fff" fillOpacity=".23" stroke="#fff" strokeWidth="1.7">
-        {bubbleOrigins[area].map(x => <g key={x} transform={`translate(${x} 0)`}>
+        {[34, 58].map(x => <g key={x} transform={`translate(${x} 0)`}>
           <circle cx="0" cy="85" r="3.2" />
           <circle cx="7" cy="87" r="2.1" />
           <circle cx="2" cy="89" r="2.6" />
         </g>)}
       </g>
-    </>;
-    const level = 89 - Math.max(5, 79 * ms / peakMs);
-    return <YuriWaterSurface level={level} color={color} />;
-  }
-  return <BalanceGhostCharacter balance={balance} className={className}
-    particles={(balance === "life" || balance === "work" || balance === "balanced") &&
-      <GhostParticles key={date + balance} date={date} mood={balance} />}
-    definitions={<>
-      {split && <clipPath id={id + "-life"} clipPathUnits="userSpaceOnUse">
-        <path d="M50 0Q54 14 50 28T50 56T50 84T50 112H0V0Z" />
-      </clipPath>}
-      {balance === "unknown" && <pattern id={id + "-unknown"} width="10" height="10" patternUnits="userSpaceOnUse">
-        <path d="M-2 2L2 -2 M0 10L10 0 M8 12L12 8" stroke="#b1becd" strokeWidth="1.8" />
-      </pattern>}
-    </>}>
-    {split ? <>
-      {water(workMs, "var(--work-fill)", "right")}
-      {partialWork && <rect width="100" height="100" fill={hatch} />}
-      <g clipPath={`url(#${id}-life)`}>
-        <rect width="100" height="100" fill="var(--ghost-body)" />
-        {water(lifeMs, "var(--life-fill)", "left")}
-      </g>
-    </> : balance !== "empty" && water(Math.max(lifeMs ?? 0, workMs ?? 0), "var(--ghost-fill)")}
+    </>}
   </BalanceGhostCharacter>;
 }
 

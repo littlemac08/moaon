@@ -23,7 +23,7 @@
   font-weight: 550;
 }
 
-.change, .action {
+.change {
   display: inline-flex;
   justify-content: center;
   align-items: center;
@@ -53,7 +53,7 @@
 .change:hover > span, .change[aria-expanded="true"] > span { background: #ffffff16; }
 .card .copy h1, .card .timer { font-size: var(--routine-title-size); line-height: 1.25; }
 .card .copy h1 { margin: 0; }
-.card .copy h1, .status { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.card .copy h1 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .card .goal {
   display: flex;
   flex-wrap: wrap;
@@ -79,7 +79,6 @@
   padding-top: 10px;
   border-top: 1px solid #bdd6f13d;
 }
-.status { color: #e1ebf9; font-size: 13px; line-height: 1.5; font-variant-numeric: tabular-nums; }
 .timer {
   gap: 4px .45em;
   color: #f8fbff;
@@ -88,8 +87,50 @@
   font-variant-numeric: tabular-nums;
 }
 .timer [role="timer"] { white-space: nowrap; }
-.action { gap: 5px; }
-.action:hover { text-decoration: underline; }
+.momentCard {
+  position: relative;
+  display: grid;
+  width: 100%;
+  min-height: 44px;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 4px 12px 4px 5px;
+  border: 0;
+  border-radius: 7px;
+  background: #fff5df;
+  color: #193f77;
+  text-align: left;
+  font: inherit;
+}
+.momentCard:enabled:hover { background: #fff9ec; }
+.frame {
+  display: grid;
+  place-items: center;
+  height: 34px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #263f61;
+  color: #fff5df;
+}
+.frame video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.momentCopy { display: grid; gap: 1px; min-width: 0; }
+.momentDate { color: #536078; font-size: 10px; font-weight: 600; line-height: 1.2; }
+.record { display: flex; align-items: baseline; gap: 5px; font-size: 13px; line-height: 1.35; }
+.record strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.record > span { flex: none; font-size: 11px; font-variant-numeric: tabular-nums; }
+.momentAction {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding-left: 10px;
+  border-left: 1px dashed #193f7759;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
 .card button:focus-visible { outline: 2px solid #d2e7ff; outline-offset: 2px; }
 
 @media (max-width: 760px) {
@@ -97,7 +138,9 @@
   .header { grid-template-columns: minmax(0, 1fr) clamp(60px, 20vw, 85px); gap: 8px; }
   .mascot { margin-right: -8px; }
   .selection, .card .goal { font-size: 12px; }
-  .next { margin-top: 12px; }
+  .next, .momentCard { margin-top: 12px; }
+  .momentCard { gap: 7px; padding-right: 8px; }
+  .momentAction { padding-left: 7px; font-size: 11px; }
 }
 
 @media (max-height: 900px) {
@@ -106,7 +149,7 @@
     padding-block: clamp(9px, 2dvh, 18px);
   }
   .next { flex-wrap: nowrap; margin-top: 6px; padding-top: 2px; }
-  .action { flex: none; }
+  .momentCard { margin-top: 8px; }
 }
 
 @media (max-height: 720px) {
@@ -118,8 +161,7 @@
   .selection { height: 19px; margin: 0; font-size: 11px; }
   .card .goal { margin-top: 1px; font-size: 11px; line-height: 1.25; }
   .next { gap: 5px; margin-top: 4px; padding: 0; }
-  .status, .action { font-size: 11px; }
-  .action { margin-block: -4px; }
+  .momentCard { margin-top: 4px; }
 }
 
 @media (orientation: landscape) and (max-height: 440px) {
@@ -129,5 +171,5 @@
   .card .goal { gap: 0 4px; }
   .goal span::before { margin-inline-end: 4px; }
   .next { margin-top: 2px; }
-  .action { margin-block: -7px; }
+  .momentCard { margin-top: 2px; }
 }

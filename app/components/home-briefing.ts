@@ -143,7 +143,7 @@ function weeklyReflection({ routine, work, ready, routineError, todayKey }: Brie
   return { title, body: [body, running, incomplete ? status.note : ""].filter(Boolean).join(" ") };
 }
 
-export type DayBalance = "life" | "work" | "balanced" | "mixed" | "unknown" | "empty";
+export type DayBalance = "life" | "work" | "balanced" | "unknown" | "empty";
 
 // With Work unpaired, the character can reflect saved Life time without inferring a Work total.
 export function unpairedLifeMood(lifeMs: number | null, workState: WorkSummary["state"]) {
@@ -154,17 +154,27 @@ export function unpairedLifeMood(lifeMs: number | null, workState: WorkSummary["
 export function dayBalance(lifeMs: number | null, workMs: number | null, partialWork: boolean): DayBalance {
   if (lifeMs === null || workMs === null || partialWork) return "unknown";
   if (lifeMs === 0 && workMs === 0) return "empty";
-  if (workMs === 0) return "life";
-  if (lifeMs === 0) return "work";
-  return Math.min(lifeMs, workMs) >= (lifeMs + workMs) * 0.4 ? "balanced" : "mixed";
+  if (Math.min(lifeMs, workMs) >= (lifeMs + workMs) * 0.4) return "balanced";
+  return lifeMs > workMs ? "life" : "work";
+}
+
+function cappedGoalProgress(percent: number | null) {
+  return percent !== null && Number.isFinite(percent) ? Math.min(100, Math.max(0, percent)) : null;
+}
+
+export function dailyGhostProgress(balance: DayBalance, lifeProgress: number | null, workProgress: number | null): number | null {
+  if (balance === "empty") return 0;
+  if (balance === "unknown") return null;
+  const life = cappedGoalProgress(lifeProgress);
+  const work = cappedGoalProgress(workProgress);
+  if (balance === "life") return life;
+  if (balance === "work") return work;
+  return life === null || work === null ? null : (life + work) / 2;
 }
 
 export function weeklyDockBalance(lifeMs: number | null, work: WorkSummary, todayKey: string): DayBalance {
-  if (lifeMs === null || !work.hasData || work.state === "unpaired" || !work.durationKnown ||
-      workDateKey(work.synced) !== todayKey || work.measuredRequests < work.requests) return "unknown";
-  const balance = dayBalance(lifeMs, work.activeMs, false);
-  if (balance === "mixed") return lifeMs > work.activeMs ? "life" : "work";
-  return balance;
+  if (!work.hasData || work.state === "unpaired" || !work.durationKnown || workDateKey(work.synced) !== todayKey) return "unknown";
+  return dayBalance(lifeMs, work.activeMs, work.measuredRequests < work.requests);
 }
 
 export function workDayGap(work: WorkSummary, dayKey: string, index: number) {

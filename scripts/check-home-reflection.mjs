@@ -13,7 +13,7 @@ const workModule = asModule(await transpile("../lib/work-activity.ts"));
 const homeModule = (await transpile("../app/components/home-briefing.ts"))
   .replace("../../lib/work-activity", workModule)
   .replace("../../lib/weekly.mjs", new URL("../lib/weekly.mjs", import.meta.url).href);
-const { dayBalance, homeBriefing, questionTopic, unpairedLifeMood, weeklyDockBalance, weeklyWorkStatus } = await import(asModule(homeModule));
+const { dailyGhostProgress, dayBalance, homeBriefing, questionTopic, unpairedLifeMood, weeklyDockBalance, weeklyWorkStatus } = await import(asModule(homeModule));
 const conversationModule = (await transpile("../app/components/yuri-conversation.ts")).replace("./home-briefing", asModule(homeModule));
 const { getYuriReply } = await import(asModule(conversationModule));
 
@@ -26,12 +26,22 @@ const work = { state: "online", hasData: true, activeMs: 2 * hour, totalMs: 4 * 
   days: [0, 0, 4 * hour, 0, 0, 0, 0], activeDays: [0, 0, 2 * hour, 0, 0, 0, 0], daysWithUnknownDuration: Array(7).fill(false) };
 const noWork = { ...work, activeMs: 0, totalMs: 0, requests: 0, measuredRequests: 0, days: Array(7).fill(0), activeDays: Array(7).fill(0) };
 for (const [life, work, status] of [
-  [60, 40, "balanced"], [40, 60, "balanced"], [50, 50, "balanced"], [39, 61, "mixed"], [61, 39, "mixed"],
+  [60, 40, "balanced"], [40, 60, "balanced"], [50, 50, "balanced"], [39, 61, "work"], [61, 39, "life"],
+  [3_000, 85 * 60_000, "work"], [85 * 60_000, 3_000, "life"],
   [1, 0, "life"], [0, 1, "work"], [0, 0, "empty"], [null, 1, "unknown"], [1, null, "unknown"],
 ]) assert.equal(dayBalance(life, work, false), status);
 assert.equal(dayBalance(0, 50, true), "unknown");
 assert.equal(dayBalance(50, 0, true), "unknown");
 assert.equal(dayBalance(50, 50, true), "unknown");
+
+assert.equal(dailyGhostProgress("work", 0.07, 196), 100);
+assert.equal(dailyGhostProgress("life", 0.07, null), 0.07);
+assert.equal(dailyGhostProgress("balanced", 20, 196), 60);
+assert.equal(dailyGhostProgress("balanced", 0, 0), 0);
+assert.equal(dailyGhostProgress("balanced", null, 30), null);
+assert.equal(dailyGhostProgress("work", 50, null), null);
+assert.equal(dailyGhostProgress("empty", null, null), 0);
+assert.equal(dailyGhostProgress("unknown", 100, 100), null);
 
 // Weekly characters reflect the dominant share beyond the inclusive 40–60% band.
 for (const [lifeMs, activeMs, expected] of [

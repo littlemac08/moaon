@@ -1,5 +1,6 @@
-import { ArrowRight, ChevronDown } from "lucide-react";
+import { ChevronDown, Clapperboard, Play, Plus } from "lucide-react";
 import type { RefObject } from "react";
+import { ClipFrame, type ClipFrameSource } from "./clip-thumbnail";
 import styles from "./today-action.module.css";
 
 type Props = {
@@ -10,7 +11,8 @@ type Props = {
   record?: { name: string; date: string; seconds: number };
   today: string;
   practicedDays: number;
-  momentLabel: string;
+  momentClip?: ClipFrameSource;
+  momentLoading: boolean;
   pickerOpen: boolean;
   onChange: (button: HTMLButtonElement) => void;
   onMoment: () => void;
@@ -22,9 +24,9 @@ function savedDuration(seconds: number) {
   return [minutes && `${minutes}분`, remainder && `${remainder}초`].filter(Boolean).join(" ") || "0초";
 }
 
-export function TodayAction({ bannerRef, routine, timerState, elapsed, record, today, practicedDays, momentLabel, pickerOpen, onChange, onMoment }: Props) {
+export function TodayAction({ bannerRef, routine, timerState, elapsed, record, today, practicedDays, momentClip, momentLoading, pickerOpen, onChange, onMoment }: Props) {
   const recordDay = record && (record.date === today ? "오늘" : `${Number(record.date.slice(5, 7))}월 ${Number(record.date.slice(8))}일`);
-  const recordLabel = record && `${recordDay} · ${record.name} ${savedDuration(record.seconds)} 기록`;
+  const momentAction = momentLoading ? "영상 담는 중…" : momentClip ? "미리보기" : "이 루틴에 영상 담기";
 
   return <section ref={bannerRef} className={`page-heading duck-hero daily-heading today-action ${styles.card}`} aria-labelledby="today-action-title">
     <header className={styles.header}>
@@ -44,9 +46,19 @@ export function TodayAction({ bannerRef, routine, timerState, elapsed, record, t
     {timerState ? <div className={`${styles.next} ${styles.timer}`}>
       <span>{timerState === "running" ? "집중 중" : "잠시 쉬는 중"}</span>
       <span role="timer" aria-label={`집중 시간 ${elapsed}`}>{elapsed}</span>
-    </div> : recordLabel && <div className={styles.next}>
-      <span className={styles.status} title={recordLabel}>{recordLabel}</span>
-      <button type="button" className={styles.action} onClick={onMoment}>{momentLabel}<ArrowRight size={15} aria-hidden="true" /></button>
-    </div>}
+    </div> : record && <button type="button" className={styles.momentCard} onClick={onMoment}
+      disabled={momentLoading} aria-busy={momentLoading || undefined} aria-haspopup={momentClip ? "dialog" : undefined}>
+      <span className={styles.frame} aria-hidden="true">
+        {momentClip ? <ClipFrame {...momentClip} /> : <Clapperboard size={18} strokeWidth={1.7} />}
+      </span>
+      <span className={styles.momentCopy}>
+        <span className={styles.momentDate}><time dateTime={record.date}>{recordDay}</time> · 모먼트</span>
+        <span className={styles.record}><strong title={record.name}>{record.name}</strong><span>{savedDuration(record.seconds)}</span></span>
+      </span>
+      <span className={styles.momentAction}>
+        {momentClip ? <Play size={12} fill="currentColor" aria-hidden="true" /> : <Plus size={14} aria-hidden="true" />}
+        {momentAction}
+      </span>
+    </button>}
   </section>;
 }

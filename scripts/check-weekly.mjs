@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { weekRange, weeklySeconds } from "../lib/weekly.mjs";
+import { formatGoalPercent, weekRange, weeklyGoalProgressByDay, weeklySeconds } from "../lib/weekly.mjs";
 assert.deepEqual(weekRange("2026-10-22"), {
   start: "2026-10-19",
   end: "2026-10-25",
@@ -30,6 +30,10 @@ assert.equal(weeklySeconds(logs, "2026-10-22", undefined, true) / 3600, 1);
 assert.equal(weeklySeconds(logs, "2026-10-25", undefined, true), 4200);
 assert.equal(weeklySeconds(logs, "2026-10-26", undefined, true), 999);
 assert.equal(weeklySeconds([], "2026-10-22"), 0);
+assert.deepEqual(weeklyGoalProgressByDay([420, 840, 0, 2940, 60, 0, 0], 70), [10, 30, 0, 100, 100, 0, 0]);
+assert.deepEqual(weeklyGoalProgressByDay([60, 0], 0), [0, 0]);
+assert.equal(formatGoalPercent(weeklyGoalProgressByDay([1], 70)[0]), "1% 미만");
+assert.equal(formatGoalPercent(0), "0%");
 console.log(
   "PASS: weekly totals, cumulative day rings, routine totals, Monday reset, Sunday inclusion, month/year boundaries.",
 );

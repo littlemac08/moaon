@@ -73,7 +73,6 @@ const weeklyMoodDescription: Record<DayBalance, string> = {
   balanced: "초록 유리. 이번 주에는 Life와 Work의 시간이 균형을 이루었어요.",
   empty: "아직 이번 주에 기록한 시간이 없어요.",
   unknown: "이번 주 균형을 확인할 기록을 기다리고 있어요.",
-  mixed: "이번 주 Life와 Work를 모두 기록했어요.",
 };
 
 export function GhostNavigation({ space, route, weeklyGoalProgress, briefingData, away, disabled, view, onViewChange, onNavigate, onPageBack, hintsEnabled, focusMode, workPaired, children }: Props) {

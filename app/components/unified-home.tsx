@@ -2,15 +2,17 @@
 
 import { useState, type CSSProperties } from "react";
 import { ArrowRight, BookOpen, BriefcaseBusiness, Leaf } from "lucide-react";
-import { weekRange } from "../../lib/weekly.mjs";
-import { formatElapsed, workDateKey } from "../../lib/work-activity";
+import { formatGoalPercent, weekRange } from "../../lib/weekly.mjs";
+import { formatElapsed, workDateKey, workdayEstimate } from "../../lib/work-activity";
 import { followAppLink } from "../../lib/app-navigation";
 import { YuriSurface } from "./yuri-surface";
 import { DailyBalanceGhost } from "./calendar-ghost";
-import { dayBalance, duration, hasWeekSnapshot, homeBriefing, unpairedLifeMood, weeklyWorkStatus, weekdays, workDayGap, type BriefingData } from "./home-briefing";
+import { useWorkdayFactor } from "./workday-basis";
+import { dailyGhostProgress, dayBalance, duration, hasWeekSnapshot, homeBriefing, unpairedLifeMood, weeklyWorkStatus, weekdays, workDayGap, type BriefingData } from "./home-briefing";
 import styles from "./unified-home.module.css";
 
-type Props = BriefingData & {
+type DailyProps = BriefingData & { lifeProgressByDay: number[] };
+type Props = DailyProps & {
   onNavigate: (route: string) => void;
   onOpenGuide: () => void;
 };
@@ -19,8 +21,8 @@ const monthDay = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric
 const fullDate = new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "long", day: "numeric" });
 const localNoon = (key: string) => new Date(key + "T12:00:00");
 const balanceLabels = {
-  life: "Life만 기록", work: "Work만 기록", balanced: "균형 · 각각 40~60%",
-  mixed: "Life와 Work 모두 기록", empty: "기록 없음", unknown: "균형 확인 전",
+  life: "Life 중심", work: "Work 중심", balanced: "균형 · 각각 40~60%",
+  empty: "기록 없음", unknown: "균형 확인 전",
 } as const;
 
 function dayMotionStyle(dateKey: string, weekdayIndex: number) {
@@ -42,8 +44,9 @@ function Duration({ ms }: { ms: number }) {
   })}</strong>;
 }
 
-function DailyComparison({ todayKey, routine, work, ready, routineError }: BriefingData) {
+function DailyComparison({ todayKey, routine, work, ready, routineError, lifeProgressByDay }: DailyProps) {
   const [selection, setSelection] = useState<string | null>(null);
+  const [workdayFactor] = useWorkdayFactor();
   if (!ready) return <section className={styles.panel} aria-busy="true"><h2>요일별 기록</h2></section>;
   const { start, end } = weekRange(todayKey);
   const selectedKey = selection && selection >= start && selection <= end && selection <= todayKey ? selection : todayKey;
@@ -58,15 +61,20 @@ function DailyComparison({ todayKey, routine, work, ready, routineError }: Brief
     const gap = workDayGap(work, key, i);
     const lifeMs = future || routineError ? null : routine.days[i] * 1000;
     const workMs = future || !hasWorkWeek || gap ? null : work.activeDays[i];
+    const lifeProgress = lifeMs === null || routine.weekGoalMinutes <= 0 ? null : lifeProgressByDay[i];
+    const workEstimate = workMs === null ? null : workdayEstimate(work.days[i], workdayFactor);
     const partialWork = workMs !== null && work.daysWithPartialDuration[i];
     const lifeMood = unpairedLifeMood(lifeMs, work.state);
     const balance = future ? "empty" : lifeMood ?? dayBalance(lifeMs, workMs, partialWork);
-    const recordLabel = lifeMood ? (lifeMood === "life" ? "Life 기록" : "Life 기록 없음") : balanceLabels[balance];
+    const progress = dailyGhostProgress(balance, lifeProgress, workEstimate?.percent ?? null);
+    const recordLabel = balance === "balanced" && progress !== null ? "균형 · 물높이 " + formatGoalPercent(progress)
+      : lifeMood ? (lifeMood === "life" ? "Life 기록" : "Life 기록 없음") : balanceLabels[balance];
     const lifeLabel = lifeMs === null ? "기록 미확인" : formatElapsed(lifeMs);
     const workLabel = workMs !== null ? formatElapsed(workMs) + (partialWork ? " (일부 집계)" : "") : !hasWorkWeek ? status.label : gap ?? "시간 미확인";
-    return { key, label, day, future, lifeMs, workMs, lifeLabel, workLabel, partialWork, balance, recordLabel };
+    const lifeGoalLabel = lifeMs > 0 ? (routine.weekGoalMinutes > 0 ? "주간 목표 " + formatGoalPercent(lifeProgress) : "주간 목표 미설정") : "";
+    const workGoalLabel = workEstimate ? "업무 8시간 대비 " + formatGoalPercent(workEstimate.percent) : "";
+    return { key, label, day, future, progress, lifeLabel, workLabel, lifeGoalLabel, workGoalLabel, balance, recordLabel };
   });
-  const peak = Math.max(1, ...dates.flatMap(day => [day.lifeMs ?? 0, day.workMs ?? 0]));
   const selected = dates.find(day => day.key === selectedKey)!;
   return <section className={styles.panel} aria-labelledby="daily-title">
     <div className={styles.panelHead}>
@@ -77,21 +85,23 @@ function DailyComparison({ todayKey, routine, work, ready, routineError }: Brief
       {dates.map((day, index) => <button key={day.key} type="button" disabled={day.future} aria-pressed={day.key === selectedKey}
         style={dayMotionStyle(day.key, index)}
         aria-controls="day-reading" aria-current={day.key === todayKey ? "date" : undefined}
-        aria-label={monthDay.format(day.day) + " " + day.label + "요일, " + (day.future ? "예정" : day.recordLabel + ", Life " + day.lifeLabel + ", Work " + day.workLabel)}
+        aria-label={monthDay.format(day.day) + " " + day.label + "요일, " + (day.future ? "예정" :
+          [day.recordLabel, "Life " + day.lifeLabel, day.lifeGoalLabel, "Work " + day.workLabel, day.workGoalLabel].filter(Boolean).join(", "))}
         onClick={() => setSelection(day.key)}>
-        <DailyBalanceGhost className={styles.dayGhost} date={day.key} lifeMs={day.lifeMs} workMs={day.workMs} peakMs={peak} balance={day.balance} partialWork={day.partialWork} />
+        <DailyBalanceGhost className={styles.dayGhost} date={day.key} balance={day.balance} progress={day.progress} />
         <span className={styles.weekday}>{day.label}</span>
       </button>)}
     </div>
     <div id="day-reading" className={styles.dayReading} aria-live="polite" aria-atomic="true">
       <div className={styles.dayMeta}><time dateTime={selected.key}>{monthDay.format(selected.day)} {selected.label}요일</time>
         <small>{selected.recordLabel}</small></div>
-      <span>Life <b>{selected.lifeLabel}</b></span><span>Work <b>{selected.workLabel}</b></span>
+      <span>Life <b>{selected.lifeLabel}</b>{selected.lifeGoalLabel && <small>{selected.lifeGoalLabel}</small>}</span>
+      <span>Work <b>{selected.workLabel}</b>{selected.workGoalLabel && <small>{selected.workGoalLabel}</small>}</span>
     </div>
   </section>;
 }
 
-export function UnifiedHome({ ready, routineError, routine, work, todayKey, onNavigate, onOpenGuide }: Props) {
+export function UnifiedHome({ ready, routineError, routine, work, todayKey, lifeProgressByDay, onNavigate, onOpenGuide }: Props) {
   const data = { ready, routineError, routine, work, todayKey };
   const workStatus = weeklyWorkStatus(work, todayKey);
   const lifeKnown = ready && !routineError;
@@ -129,7 +139,7 @@ export function UnifiedHome({ ready, routineError, routine, work, todayKey, onNa
         </div>
       </section>
 
-      <DailyComparison {...data} />
+      <DailyComparison {...data} lifeProgressByDay={lifeProgressByDay} />
       <button id="home-guide-trigger" type="button" className={styles.guideLink} onClick={onOpenGuide} aria-haspopup="dialog"><BookOpen size={16} aria-hidden="true" />사용 가이드</button>
     </div>
   </main>;

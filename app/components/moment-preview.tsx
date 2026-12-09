@@ -16,15 +16,16 @@ type Props = {
   timeline: ReturnType<typeof planMomentTimeline>;
   design: Design;
   disabled: boolean;
+  autoPlay?: boolean;
   onError: (message: string) => void;
 };
 
 const demo = planMomentTimeline([3, 1.8, 2].map(end => ({ start: 0, end })));
 
-export function MomentPreview({ clips, timeline, design, disabled, onError }: Props) {
+export function MomentPreview({ clips, timeline, design, disabled, autoPlay = false, onError }: Props) {
   const film = clips.length ? timeline : demo;
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [playback, setPlayback] = useState<Playback>({ from: 0, mode: "ready" });
+  const [playback, setPlayback] = useState<Playback>({ from: 0, mode: autoPlay && !disabled ? "playing" : "ready" });
   const [time, setTime] = useState(0);
   const latest = useRef(playback);
   const playing = playback.mode === "playing";

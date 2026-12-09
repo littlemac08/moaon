@@ -59,10 +59,12 @@
 .dayMeta { display: grid; gap: 3px; margin-right: auto; }
 .dayMeta time { font-weight: 660; color: #354b63; }
 .dayMeta small { font-size: 11px; }
+.dayReading > span > small { display: block; margin-top: 3px; font-size: 11px; }
 .dayReading b { color: #304a68; font-weight: 650; }
 .dayReading span:last-child b { color: #875143; }
 .guideLink { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; margin-top: 6px; padding: 0 5px; background: transparent; border: 0; border-radius: 6px; color: #50637a; font: inherit; font-size: 13px; font-weight: 600; }
 .home :is(button, a):focus-visible { outline: 3px solid #426b9d; outline-offset: 2px; }
+.chart button:focus-visible { outline: 2px solid #426b9d; outline-offset: -2px; }
 .hero :is(button, a):focus-visible { outline-color: #f9d79b; }
 @media (hover: hover) {
   .timeCard:hover { box-shadow: inset 0 0 0 1px var(--accent); }

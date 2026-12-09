@@ -1,6 +1,6 @@
 "use client";
 import { momentThemes } from "../lib/moment-design.mjs";
-import { weekRange, weeklySeconds } from "../lib/weekly.mjs";
+import { formatGoalPercent, weekRange, weeklyGoalProgressByDay, weeklySeconds } from "../lib/weekly.mjs";
 import { planMomentTimeline } from "../lib/moment-timeline.mjs";
 import { Duck } from "./components/duck";
 import { GhostNavigation, type GhostView } from "./components/ghost-navigation";
@@ -19,6 +19,7 @@ import { MomentSequence } from "./components/moment-sequence";
 import { MomentSources, type SourcePart } from "./components/moment-sources";
 import { addMomentSources, arrangeMomentParts } from "../lib/moment-parts";
 import { MomentPreview } from "./components/moment-preview";
+import { RecordMomentPreview } from "./components/record-moment-preview";
 import { TodayAction } from "./components/today-action";
 import { WorkSpace, type WorkPanel } from "./components/work-space";
 import { UnifiedHome } from "./components/unified-home";
@@ -78,6 +79,7 @@ function elapsedAt(timer: Timer | null, at: number) {
   return timer.elapsed + (timer.started === null ? 0 : Math.max(0, (at - timer.started) / 1000));
 }
 type Clip = {
+  recordId?: string;
   routineId: string | null;
   routineName: string;
   id: string;
@@ -260,7 +262,7 @@ export default function Home() {
   }
   const [clips, setClips] = useState<Clip[]>([]);
   const clipsRef = useRef<Clip[]>([]);
-  const attachmentPart = useRef<{ id: string | null; name: string } | null>(null);
+  const attachmentPart = useRef<{ id: string | null; name: string; record?: Log } | null>(null);
   const importing = useRef(false);
   const [canResumeEdit, setCanResumeEdit] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -274,6 +276,7 @@ export default function Home() {
   const [resolution, setResolution] = useState<"720" | "1080">("720");
   const [momentWeek, setMomentWeek] = useState(() => dateKey());
   const [preview, setPreview] = useState<string | null>(null);
+  const [recordPreview, setRecordPreview] = useState<Log | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const pageContentRef = useRef<HTMLDivElement>(null);
@@ -284,6 +287,7 @@ export default function Home() {
       setGhostView("closed");
       setModal(null);
       setSessionView(null);
+      setRecordPreview(null);
       setToast("");
       if (window.location.hash === "#life" || window.location.hash === "#routine") setSelected(dateKey());
     }
@@ -409,6 +413,7 @@ export default function Home() {
   const currentGoal = routines.reduce((s, r) => s + r.minutes, 0);
   const goalFor = (date: string) => pastGoals[weekRange(date).start] ?? currentGoal;
   const goal = goalFor(todayKey);
+  const lifeProgressByDay = weeklyGoalProgressByDay(routineCounts.days, goal);
   function preservePastGoals() {
     const currentWeekStart = weekRange(dateKey()).start;
     setPastGoals((previous) => {
@@ -432,7 +437,12 @@ export default function Home() {
     routines[0];
   const practicedDays = new Set(logs.filter((l) => l.routineId === focus?.id && l.seconds > 0 && l.date >= currentWeek.start && l.date <= todayKey).map((l) => l.date)).size;
   const savedRecord = lastSave?.day === todayKey && lastSave.id === logs[0]?.id ? logs[0] : undefined;
-  const suggestedRecord = savedRecord ?? (!preferSelectedMission ? logs.find((l) => l.date === todayKey && l.seconds > 0) : undefined);
+  const suggestedRecord = savedRecord ?? logs.find(log => log.date === todayKey && log.seconds > 0
+    && (!preferSelectedMission || log.routineId === focus?.id));
+  const bannerRecord = sessionView && !sessionView.closing ? sessionView.bannerRecord : suggestedRecord;
+  const momentRecordId = recordPreview?.id ?? bannerRecord?.id;
+  const recordClips = useMemo(() => momentRecordId ? clips.filter(clip => clip.recordId === momentRecordId) : [],
+    [clips, momentRecordId]);
   const hasMomentDraft = clips.length > 0 || loadingClips || busy;
   const momentActionLabel = hasMomentDraft ? "모먼트 이어보기" : "모먼트 만들기";
   const days = Array.from({ length: 7 }, (_, i) => {
@@ -654,11 +664,19 @@ export default function Home() {
     }
   }
 
-  function selectPartFiles(id: string | null) {
-    const part = parts.find(item => item.id === id);
-    if (!part || importing.current) return;
-    attachmentPart.current = part;
+  function selectPartFiles(id: string | null, record?: Log) {
+    const name = record?.name ?? parts.find(part => part.id === id)?.name;
+    if (name === undefined || importing.current || busy) return;
+    attachmentPart.current = { id, name, record };
     fileRef.current?.click();
+  }
+
+  function openBannerMoment() {
+    if (!bannerRecord || importing.current || busy) return;
+    setToast("");
+    setGhostView("closed");
+    if (recordClips.length) setRecordPreview(bannerRecord);
+    else selectPartFiles(bannerRecord.routineId, bannerRecord);
   }
 
   function removeClip(id: string) {
@@ -707,6 +725,7 @@ export default function Home() {
         try {
           const duration = await readVideoDuration(url);
           added.push({
+            recordId: part.record?.id,
             routineId: part.id,
             routineName: part.name,
             id: crypto.randomUUID(),
@@ -721,25 +740,32 @@ export default function Home() {
           throw e;
         }
       }
-      setClips(current => canResumeEdit ? addMomentSources(current, added) : [...current, ...added]);
+      setClips(current => (canResumeEdit || part.record) ? addMomentSources(current, added) : [...current, ...added]);
+      if (part.record) {
+        if (!clips.length) setMomentWeek(part.record.date);
+        setCanResumeEdit(true);
+      }
       setToast(`${part.name}에 영상 ${added.length}개를 담았어요.`);
     } catch (e) {
       added.forEach((c) => URL.revokeObjectURL(c.url));
       setToast((e as Error).message);
     } finally {
       importing.current = false;
+      attachmentPart.current = null;
       setLoadingClips(false);
       if (fileRef.current) fileRef.current.value = "";
     }
   }
   const timeline = useMemo(() => planMomentTimeline(clips), [clips]);
-  const filmWeek = weekRange(momentWeek);
-  const filmSeconds = weeklySeconds(logs, momentWeek);
+  const filmDate = recordPreview?.date ?? momentWeek;
+  const filmWeek = weekRange(filmDate);
+  const filmSeconds = weeklySeconds(logs, filmDate);
+  const filmGoal = goalFor(filmDate);
   const filmStats = {
     theme: momentTheme,
-    percent: goalFor(momentWeek) ? Math.floor((filmSeconds / (goalFor(momentWeek) * 60)) * 100) : 0,
+    percent: filmGoal ? Math.floor((filmSeconds / (filmGoal * 60)) * 100) : 0,
     minutes: Math.floor(filmSeconds / 60),
-    goal: goalFor(momentWeek),
+    goal: filmGoal,
     start: filmWeek.start,
     end: filmWeek.end,
   };
@@ -858,7 +884,7 @@ export default function Home() {
   };
   const ghostNavigation = <GhostNavigation space={homeMode ? "home" : workMode ? "work" : "life"} route={route} briefingData={briefingData}
     focusMode={fullscreenOpen} workPaired={workConnection.paired}
-    away={ghostAway} disabled={busy || !!modal || guideOpen} weeklyGoalProgress={progress}
+    away={ghostAway} disabled={busy || !!modal || !!recordPreview || guideOpen} weeklyGoalProgress={progress}
     hintsEnabled={ready && !fullscreenOpen && !toast && timerState !== "running"}
     view={ghostView} onViewChange={changeGhostView} onNavigate={goTo} onPageBack={goBack}>
     {ghostView === "routines" && <RoutinePicker progress={progress} routines={routines} selectedId={focus?.id} timerId={timer?.routineId}
@@ -879,7 +905,8 @@ export default function Home() {
     <button type="button" onClick={() => window.location.reload()}>새로고침</button>
   </div>;
   return <>
-    {homeMode ? <UnifiedHome {...briefingData} onNavigate={navigateFromHome}
+    <input ref={fileRef} type="file" accept="video/*" multiple hidden onChange={e => addFiles(e.target.files)} />
+    {homeMode ? <UnifiedHome {...briefingData} lifeProgressByDay={lifeProgressByDay} onNavigate={navigateFromHome}
       onOpenGuide={() => { setGhostView("closed"); setReplayingGuide(true); }} /> : (
     <div className={workMode ? "app-shell work-mode" : "app-shell"} data-ghost-away={ghostAway || undefined}>
       <aside className="sidebar" inert={fullscreenOpen}>
@@ -962,23 +989,21 @@ export default function Home() {
                 {ready && <TodayAction routine={focus} bannerRef={bannerRef}
                   pickerOpen={pickerOpen} onChange={showRoutinePicker}
                   timerState={sessionView && !sessionView.closing ? sessionView.bannerState : timerState} elapsed={time(elapsed)}
-                  record={sessionView && !sessionView.closing ? sessionView.bannerRecord : suggestedRecord}
-                  today={todayKey} practicedDays={practicedDays} momentLabel={momentActionLabel}
-                  onMoment={() => suggestedRecord && openRecordMoment(suggestedRecord)} />}
+                  record={bannerRecord} today={todayKey} practicedDays={practicedDays}
+                  momentClip={recordClips[0]} momentLoading={loadingClips}
+                  onMoment={openBannerMoment} />}
                 <div className="week-strip" role="group" aria-label="이번 주 날짜">
                   <div className="week-days">
-                    {days.map((d) => {
+                    {days.map((d, index) => {
                       const key = dateKey(d);
                       const done = logs.some((l) => l.date === key);
                       const future = key > todayKey;
-                      const dayProgress = !future && done && goal > 0
-                        ? Math.min(100, Math.floor(weeklySeconds(logs, key, undefined, true) / (goal * 60) * 100))
-                        : 0;
+                      const dayProgress = lifeProgressByDay[index];
                       const dayLabel = [
                         `${d.getMonth() + 1}월 ${d.getDate()}일`,
                         key === todayKey && "오늘",
                         future ? "예정" : done ? "기록 있음" : "기록 없음",
-                        done && !future && (goal ? `주간 목표 ${dayProgress}% 달성` : "목표 미설정"),
+                        done && !future && (goal ? `주간 목표 ${formatGoalPercent(dayProgress)} 달성` : "목표 미설정"),
                       ].filter(Boolean).join(", ");
                       return (
                         <button
@@ -1112,7 +1137,6 @@ export default function Home() {
           )}
           {tab === "moments" && (
             <div className={`moments-layout moment-step-${momentStep}`}>
-              <input ref={fileRef} type="file" accept="video/*" multiple hidden onChange={(e) => addFiles(e.target.files)} />
               {momentStep > 0 && <div className="moment-step-header">
                 <button type="button" className="moment-step-back" aria-label="이전 단계" disabled={busy} onClick={() => setMomentStep(momentStep === 3 ? 2 : momentStep === 2 ? 1 : 0)}><ChevronLeft size={20} /></button>
                 <div><span>모먼트 만들기 · {momentStep} / 3</span><h1>{momentStep === 1 ? "장면을 정리해요" : momentStep === 2 ? "영상에 분위기를 더해요" : "영상을 완성해요"}</h1></div>
@@ -1380,6 +1404,12 @@ export default function Home() {
           작은 오늘이 모여 더 나은 나로
         </p>}
       </main>
+      {recordPreview && <RecordMomentPreview routineName={recordPreview.name} clips={recordClips} design={filmStats}
+        onClose={() => setRecordPreview(null)} onEdit={() => {
+          setRecordPreview(null);
+          enterMomentStep(1);
+          goTo("#life/moments");
+        }} />}
       {sessionView && focus && <FocusSession routineName={focus.name} elapsedLabel={time(displayedSessionSeconds)}
         running={sessionView.closing?.running ?? !!timer?.started} canSave={displayedSessionSeconds >= 1} navigation={ghostNavigation}
         initialBounds={sessionView.initialBounds} bannerRef={bannerRef} closing={!!sessionView.closing}
@@ -1573,7 +1603,7 @@ export default function Home() {
         <div className="toast">
           <Check size={17} aria-hidden="true" />
           <span role="status">{toast}</span>
-          {toast === savedRecordToast && savedRecord && <button className="toast-moment-action" type="button"
+          {tab !== "today" && toast === savedRecordToast && savedRecord && <button className="toast-moment-action" type="button"
             onClick={() => openRecordMoment(savedRecord)}>{momentActionLabel}<ArrowRight size={14} aria-hidden="true" /></button>}
         </div>
       )}
