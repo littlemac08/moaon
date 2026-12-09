@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { WeeklyDockGhost } from "./calendar-ghost";
-import type { BriefingData, DayBalance } from "./home-briefing";
+import { unpairedLifeMood, weeklyDockBalance, type BriefingData, type DayBalance } from "./home-briefing";
 import { useYuriHint } from "./use-yuri-hint";
 import { getYuriReply } from "./yuri-conversation";
 import { YuriComposer, YuriTranscript, type YuriTurn } from "./yuri-chat";
@@ -21,7 +21,6 @@ type Props = {
   space: Space;
   route: string;
   progress: number;
-  balance: DayBalance;
   briefingData: BriefingData;
   away: boolean;
   disabled: boolean;
@@ -56,7 +55,7 @@ const weeklyMoodDescription: Record<DayBalance, string> = {
   mixed: "이번 주 Life와 Work를 모두 기록했어요.",
 };
 
-export function GhostNavigation({ space, route, progress, balance, briefingData, away, disabled, view, onViewChange, onNavigate, hintsEnabled, showLifeBriefing, children }: Props) {
+export function GhostNavigation({ space, route, progress, briefingData, away, disabled, view, onViewChange, onNavigate, hintsEnabled, showLifeBriefing, children }: Props) {
   const [turns, setTurns] = useState<YuriTurn[]>([]);
   const [draft, setDraft] = useState("");
   const stage = useRef<HTMLDivElement>(null);
@@ -67,6 +66,11 @@ export function GhostNavigation({ space, route, progress, balance, briefingData,
   const open = view !== "closed" && !away && !disabled;
   const canPrompt = hintsEnabled && !away && !disabled;
   const hint = useYuriHint(space, canPrompt, open, briefingData);
+  const { ready, routineError, routine, work: workSummary, todayKey } = briefingData;
+  const lifeMs = ready && !routineError ? routine.weekSeconds * 1000 : null;
+  const lifeMood = unpairedLifeMood(lifeMs, workSummary.state);
+  const mood = lifeMood ?? weeklyDockBalance(lifeMs, workSummary, todayKey);
+  const moodDescription = lifeMood === "life" ? "천사 유리. 이번 주 나를 위한 시간을 기록했어요." : weeklyMoodDescription[mood];
   const chat = view === "chat";
   const submenu = view === "routines" || view === "agents" || view === "briefing";
   const submenuTitle = view === "briefing" ? "유리의 루틴 브리핑" : view === "routines" ? "루틴 선택" : "에이전트 선택";
@@ -200,10 +204,10 @@ export function GhostNavigation({ space, route, progress, balance, briefingData,
       </section>}
       <button ref={trigger} data-ghost-trigger data-idle={canPrompt && !open || undefined} type="button" className={s.trigger} disabled={disabled || away}
         aria-label={open ? "유리 메뉴와 대화 닫기" : "유리 메뉴와 대화 열기"} title={open ? "유리 메뉴와 대화 닫기" : "유리 메뉴와 대화 열기"}
-        aria-description={[weeklyMoodDescription[balance], hint].filter(Boolean).join(" ")} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? panelId : undefined}
+        aria-description={[moodDescription, hint].filter(Boolean).join(" ")} aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? panelId : undefined}
         onClick={() => open ? close() : onViewChange("menu")}>
         {hint && <span className={s.message} data-ghost-hint aria-hidden="true"><MessageCircle size={15} strokeWidth={1.8} /><span>{hint}</span></span>}
-        <WeeklyDockGhost className={s.ghost} progress={progress} balance={balance} />
+        <WeeklyDockGhost className={s.ghost} progress={progress} balance={mood} />
         <span className={s.indicator} aria-hidden="true">{open ? <X size={12} /> : <Ellipsis size={14} />}</span>
       </button>
     </div>

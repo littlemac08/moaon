@@ -6,7 +6,7 @@ import { weekRange } from "../../lib/weekly.mjs";
 import { formatElapsed, workDateKey } from "../../lib/work-activity";
 import { YuriSurface } from "./yuri-surface";
 import { DailyBalanceGhost } from "./calendar-ghost";
-import { dayBalance, duration, hasWeekSnapshot, homeBriefing, weeklyWorkStatus, weekdays, workDayGap, type BriefingData } from "./home-briefing";
+import { dayBalance, duration, hasWeekSnapshot, homeBriefing, unpairedLifeMood, weeklyWorkStatus, weekdays, workDayGap, type BriefingData } from "./home-briefing";
 import styles from "./unified-home.module.css";
 
 type Props = BriefingData & {
@@ -58,10 +58,12 @@ function DailyComparison({ todayKey, routine, work, ready, routineError }: Brief
     const lifeMs = future || routineError ? null : routine.days[i] * 1000;
     const workMs = future || !hasWorkWeek || gap ? null : work.activeDays[i];
     const partialWork = workMs !== null && work.daysWithPartialDuration[i];
-    const balance = future ? "empty" : dayBalance(lifeMs, workMs, partialWork);
+    const lifeMood = unpairedLifeMood(lifeMs, work.state);
+    const balance = future ? "empty" : lifeMood ?? dayBalance(lifeMs, workMs, partialWork);
+    const recordLabel = lifeMood ? (lifeMood === "life" ? "Life 기록" : "Life 기록 없음") : balanceLabels[balance];
     const lifeLabel = lifeMs === null ? "기록 미확인" : formatElapsed(lifeMs);
     const workLabel = workMs !== null ? formatElapsed(workMs) + (partialWork ? " (일부 집계)" : "") : !hasWorkWeek ? status.label : gap ?? "시간 미확인";
-    return { key, label, day, future, lifeMs, workMs, lifeLabel, workLabel, partialWork, balance };
+    return { key, label, day, future, lifeMs, workMs, lifeLabel, workLabel, partialWork, balance, recordLabel };
   });
   const peak = Math.max(1, ...dates.flatMap(day => [day.lifeMs ?? 0, day.workMs ?? 0]));
   const selected = dates.find(day => day.key === selectedKey)!;
@@ -74,7 +76,7 @@ function DailyComparison({ todayKey, routine, work, ready, routineError }: Brief
       {dates.map((day, index) => <button key={day.key} type="button" disabled={day.future} aria-pressed={day.key === selectedKey}
         style={dayMotionStyle(day.key, index)}
         aria-controls="day-reading" aria-current={day.key === todayKey ? "date" : undefined}
-        aria-label={monthDay.format(day.day) + " " + day.label + "요일, " + (day.future ? "예정" : balanceLabels[day.balance] + ", Life " + day.lifeLabel + ", Work " + day.workLabel)}
+        aria-label={monthDay.format(day.day) + " " + day.label + "요일, " + (day.future ? "예정" : day.recordLabel + ", Life " + day.lifeLabel + ", Work " + day.workLabel)}
         onClick={() => setSelection(day.key)}>
         <DailyBalanceGhost className={styles.dayGhost} date={day.key} lifeMs={day.lifeMs} workMs={day.workMs} peakMs={peak} balance={day.balance} partialWork={day.partialWork} />
         <span className={styles.weekday}>{day.label}</span>
@@ -82,7 +84,7 @@ function DailyComparison({ todayKey, routine, work, ready, routineError }: Brief
     </div>
     <div id="day-reading" className={styles.dayReading} aria-live="polite" aria-atomic="true">
       <div className={styles.dayMeta}><time dateTime={selected.key}>{monthDay.format(selected.day)} {selected.label}요일</time>
-        <small>{balanceLabels[selected.balance]}</small></div>
+        <small>{selected.recordLabel}</small></div>
       <span>Life <b>{selected.lifeLabel}</b></span><span>Work <b>{selected.workLabel}</b></span>
     </div>
   </section>;
@@ -118,7 +120,7 @@ export function UnifiedHome({ ready, routineError, routine, work, todayKey, onNa
             <div className={styles.cardTop}><span id="home-work-space"><BriefcaseBusiness size={16} aria-hidden="true" />Work</span><ArrowRight size={17} aria-hidden="true" /></div>
             <h2 id="home-work">일에 쓴 시간</h2>
             <div id="home-work-time" className={styles.metric}>{workStatus.activeMs !== null ? <Duration ms={workStatus.activeMs} /> : <strong className={styles.state}>{workStatus.label}</strong>}</div>
-            <small id="home-work-note">연결한 AI 작업 기준</small>
+            <small id="home-work-note">{work.state === "unpaired" ? "AI를 쓰는 컴퓨터에서 연결" : "연결한 AI 작업 기준"}</small>
           </a>
         </nav>
         <div className={styles.reflection} aria-live="polite">

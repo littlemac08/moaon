@@ -13,7 +13,7 @@ const workModule = asModule(await transpile("../lib/work-activity.ts"));
 const homeModule = (await transpile("../app/components/home-briefing.ts"))
   .replace("../../lib/work-activity", workModule)
   .replace("../../lib/weekly.mjs", new URL("../lib/weekly.mjs", import.meta.url).href);
-const { dayBalance, homeBriefing, questionTopic, weeklyDockBalance, weeklyWorkStatus } = await import(asModule(homeModule));
+const { dayBalance, homeBriefing, questionTopic, unpairedLifeMood, weeklyDockBalance, weeklyWorkStatus } = await import(asModule(homeModule));
 const conversationModule = (await transpile("../app/components/yuri-conversation.ts")).replace("./home-briefing", asModule(homeModule));
 const { getYuriReply } = await import(asModule(conversationModule));
 
@@ -50,6 +50,19 @@ for (const missing of [
 
 const data = { ready: true, routineError: false, todayKey, routine, work };
 const reflect = changes => homeBriefing("overview", { ...data, ...changes });
+
+// A phone with two saved Life sessions can show its character without estimating desktop Work.
+const unpaired = { ...noWork, state: "unpaired", hasData: false, synced: 0 };
+assert.deepEqual([7000, 0, 4000, 11000, null].map(ms => unpairedLifeMood(ms, unpaired.state)),
+  ["life", "empty", "life", "life", null]);
+for (const state of ["loading", "online", "offline"]) assert.equal(unpairedLifeMood(11000, state), null);
+assert.equal(weeklyDockBalance(11000, unpaired, todayKey), "unknown");
+assert.equal(weeklyWorkStatus(unpaired, todayKey).activeMs, null);
+const phoneCard = reflect({ work: unpaired, routine: { ...routine, weekSeconds: 11, weekSessions: 2,
+  days: [7, 0, 4, 0, 0, 0, 0], highlight: { name: "가볍게 움직이기", seconds: 11 } } });
+assert.match(phoneCard.title, /2일/);
+assert.match(phoneCard.body, /가볍게 움직이기.*11초/);
+assert.doesNotMatch(phoneCard.body, /AI를 연결|고르게|일한 시간보다/);
 
 assert.match(reflect({}).title, /일한 시간이 더 길/);
 assert.match(reflect({ routine: { ...routine, weekSeconds: 3 * 3600 } }).title, /나를 위한 시간이 더 길/);

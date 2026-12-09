@@ -9,7 +9,7 @@ type Space = "home" | "life" | "work";
 function workHint({ work, todayKey }: BriefingData) {
   const status = weeklyWorkStatus(work, todayKey);
   if (status.activeMs === null) {
-    if (work.state === "unpaired") return "AI를 연결하면 일에 쓴 시간도 함께 볼 수 있어요.";
+    if (work.state === "unpaired") return status.note;
     if (hasWeekSnapshot(work, todayKey) && !work.durationKnown) return "AI 요청 기록은 있어요. 걸린 시간은 아직 알 수 없어요.";
     if (work.state === "loading") return "이번 주 AI 작업 기록을 불러오고 있어요.";
     return "다음 동기화 때 이번 주 AI 작업 시간을 확인해 볼게요.";
@@ -39,6 +39,16 @@ export function yuriHints(space: Space, data: BriefingData): string[] {
   const life = lifeSeconds === null ? "" : lifeSeconds > 0
     ? `이번 주 나를 위해 ${duration(lifeSeconds)} 썼어요.`
     : "이번 주 나를 위한 첫 루틴은 아직 기록 전이에요.";
+  let lifeDetail = "";
+  if (lifeSeconds !== null) {
+    if (routine.timerState) lifeDetail = "진행 중인 루틴을 저장하면 나를 위한 시간에 더해져요.";
+    else if (routine.todaySeconds > 0) lifeDetail = `오늘 나를 위해 ${duration(routine.todaySeconds)} 남겼어요.`;
+    else if (routine.weekSessions > 0) lifeDetail = `이번 주 나를 위한 루틴을 ${routine.weekSessions.toLocaleString("ko-KR")}번 기록했어요.`;
+    else lifeDetail = "잠깐 책을 읽거나 창밖을 보는 시간도 내 시간이에요.";
+  }
+  if (space !== "work" && work.state === "unpaired") {
+    return [life, lifeDetail, "저를 눌러 ‘이번 주에 나를 위해 얼마나 썼어?’ 하고 물어보세요."].filter(Boolean);
+  }
   const ai = workHint(data);
   const balance = weeklyDockBalance(lifeSeconds === null ? null : lifeSeconds * 1000, work, todayKey);
   const guidance = {
@@ -59,13 +69,7 @@ export function yuriHints(space: Space, data: BriefingData): string[] {
   const messages = space === "home" && both ? [both, guidance]
     : space === "work" || (space === "home" && balance === "work") ? [ai, guidance, life]
     : [life, guidance, ai];
-  if (lifeSeconds !== null) {
-    if (routine.timerState) messages.push("진행 중인 루틴을 저장하면 나를 위한 시간에 더해져요.");
-    else if (routine.todaySeconds > 0) messages.push(`오늘 하루에만 나를 위해 ${duration(routine.todaySeconds)} 남겼어요.`);
-    else if (routine.weekSessions > 0) messages.push(`이번 주 나를 위한 루틴을 ${routine.weekSessions.toLocaleString("ko-KR")}번 기록했어요.`);
-    else messages.push("잠깐 책을 읽거나 창밖을 보는 시간도 내 시간이에요.");
-  }
-  return [...messages.filter(Boolean), menuInvites[space]];
+  return [...messages, lifeDetail, menuInvites[space]].filter(Boolean);
 }
 
 export function useYuriHint(space: Space, enabled: boolean, menuOpen: boolean, data: BriefingData) {

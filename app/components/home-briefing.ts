@@ -91,7 +91,7 @@ export function hasWeekSnapshot(work: WorkSummary, todayKey: string) {
 }
 
 export function weeklyWorkStatus(work: WorkSummary, todayKey: string): { activeMs: number | null; label: string; note: string } {
-  if (work.state === "unpaired") return { activeMs: null, label: "연결 전", note: "Work에 AI를 연결하면 AI로 일한 시간도 함께 볼 수 있어요." };
+  if (work.state === "unpaired") return { activeMs: null, label: "연결 전", note: "Work 기록은 AI를 연결한 컴퓨터에서 확인할 수 있어요." };
   if (!work.hasData) return work.state === "offline"
     ? { activeMs: null, label: "연결 대기", note: "연결기가 오프라인이에요. 연결이 되면 일한 시간을 확인할 수 있어요." }
     : { activeMs: null, label: "확인 중", note: "연결된 AI의 기록을 확인하고 있어요." };
@@ -116,10 +116,12 @@ function weeklyReflection({ routine, work, ready, routineError, todayKey }: Brie
   const workDays = work.activeDays.filter(ms => ms > 0).length;
   const running = routine.timerState === "running" ? "지금 진행 중인 루틴은 저장하면 Life에 더해져요."
     : routine.timerState === "paused" ? "잠시 멈춘 루틴은 저장하면 Life에 더해져요." : "";
-  if (status.activeMs === null) return {
-    title: lifeMs > 0 ? "이번 주 " + lifeDays + "일, 나를 위한 시간을 남겼어요" : running ? "저장을 기다리는 루틴이 있어요" : "나를 위한 첫 기록을 기다리고 있어요",
-    body: [activity, running, status.note].filter(Boolean).join(" "),
-  };
+  if (status.activeMs === null) {
+    const lifeDetail = activity || (lifeMs > 0 ? `루틴 ${count.format(routine.weekSessions)}회를 기록하며 나를 위해 ${duration(routine.weekSeconds)} 썼어요.` : "");
+    const body = work.state === "unpaired" ? [lifeDetail, running].filter(Boolean).join(" ") || "Life에서 오늘 나를 위해 하고 싶은 루틴을 골라보세요."
+      : [activity, running, status.note].filter(Boolean).join(" ");
+    return { title: lifeMs > 0 ? "이번 주 " + lifeDays + "일, 나를 위한 시간을 남겼어요" : running ? "저장을 기다리는 루틴이 있어요" : "나를 위한 첫 기록을 기다리고 있어요", body };
+  }
   let title: string;
   let body: string;
   if (lifeMs > 0 && status.activeMs > 0) {
@@ -142,6 +144,12 @@ function weeklyReflection({ routine, work, ready, routineError, todayKey }: Brie
 }
 
 export type DayBalance = "life" | "work" | "balanced" | "mixed" | "unknown" | "empty";
+
+// With Work unpaired, the character can reflect saved Life time without inferring a Work total.
+export function unpairedLifeMood(lifeMs: number | null, workState: WorkSummary["state"]) {
+  if (workState !== "unpaired" || lifeMs === null) return null;
+  return lifeMs > 0 ? "life" : "empty";
+}
 
 export function dayBalance(lifeMs: number | null, workMs: number | null, partialWork: boolean): DayBalance {
   if (lifeMs === null || workMs === null || partialWork) return "unknown";

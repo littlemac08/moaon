@@ -4,7 +4,7 @@ import { weekRange, weeklySeconds } from "../lib/weekly.mjs";
 import { planMomentTimeline } from "../lib/moment-timeline.mjs";
 import { Duck } from "./components/duck";
 import { GhostNavigation, type GhostView } from "./components/ghost-navigation";
-import { weeklyDockBalance, type BriefingData } from "./components/home-briefing";
+import type { BriefingData } from "./components/home-briefing";
 import { LifeBriefing } from "./components/life-briefing";
 import { parseWorkTaskRoute } from "../lib/work-activity";
 import { RoutinePicker } from "./components/routine-picker";
@@ -862,7 +862,6 @@ export default function Home() {
       weekSeconds: total, weekGoalMinutes: goal },
   };
   const ghostNavigation = <GhostNavigation space={homeMode ? "home" : workMode ? "work" : "life"} route={route} briefingData={briefingData}
-    balance={weeklyDockBalance(ready && !storageProblem ? total * 1000 : null, workConnection.summary, todayKey)}
     showLifeBriefing={ready && !fullscreenOpen}
     away={ghostAway} disabled={busy || !!modal || guideOpen} progress={workMode ? workShare : progress}
     hintsEnabled={ready && !fullscreenOpen && !toast && timerState !== "running"}
