@@ -15,6 +15,7 @@ on:
       - tsconfig.json
       - next-env.d.ts
       - 'scripts/**'
+      - 'server/**'
       - .github/workflows/docker-smoke.yml
   workflow_dispatch:
 
@@ -42,6 +43,10 @@ jobs:
           node-version: '22'
       - name: Install export test dependencies
         run: npm ci
+      - name: Check SQLite migrations, account isolation, and backups
+        run: npm run check:db
+      - name: Check persistent sessions and account records
+        run: npm run check:account
       - name: Build and start Docker image
         run: |
           docker compose config --quiet

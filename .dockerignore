@@ -7,3 +7,8 @@ out
 .sites-build
 .openai
 .DS_Store
+.moaon-data
+**/*.sqlite
+**/*.sqlite-*
+**/*.db
+**/*.db-*

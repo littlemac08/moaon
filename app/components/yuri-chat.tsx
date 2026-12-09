@@ -33,11 +33,12 @@ function followUps(topic?: BriefingTopic) {
   }
 }
 
-export function YuriComposer({ draft, onDraft, onAsk, chat, lastTopic, onResume, space = "home" }: {
+export function YuriComposer({ draft, onDraft, onAsk, chat, typing, lastTopic, onResume, space = "home" }: {
   draft: string; onDraft: (text: string) => void; onAsk: (text: string) => void;
-  chat: boolean; lastTopic?: BriefingTopic; onResume: () => void; space?: keyof typeof chatStarters;
+  chat: boolean; typing: boolean; lastTopic?: BriefingTopic; onResume: () => void; space?: keyof typeof chatStarters;
 }) {
   const firstQuestion = useRef<HTMLButtonElement>(null);
+  const questionInput = useRef<HTMLTextAreaElement>(null);
   const continuing = chat && lastTopic !== undefined;
   const questions = continuing ? followUps(lastTopic) : chatStarters[chat ? space : "home"];
   useLayoutEffect(() => {
@@ -53,44 +54,69 @@ export function YuriComposer({ draft, onDraft, onAsk, chat, lastTopic, onResume,
     </div>}
     <div className={s.questions} role="group" aria-label={continuing ? "이어서 물어보기" : "추천 질문"}>
       {questions.map((question, index) =>
-        <button ref={index === 0 ? firstQuestion : undefined} key={question} type="button" onClick={() => onAsk(question)}>{question}</button>)}
+        <button ref={index === 0 ? firstQuestion : undefined} key={question} type="button" disabled={typing} onClick={() => onAsk(question)}>{question}</button>)}
     </div>
-    <form className={s.inputRow} onSubmit={event => { event.preventDefault(); onAsk(draft); }}>
-      <input type="text" aria-label="유리에게 질문" placeholder={continuing ? "이어서 물어보세요" : "이번 주 기록을 물어보세요"}
-        maxLength={300} autoComplete="off" enterKeyHint="send" value={draft} onChange={event => onDraft(event.target.value)}
-        onKeyDown={event => {
-          if (event.key === "Enter" && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) event.preventDefault();
-        }} />
-      <button type="submit" disabled={!draft.trim()} aria-label="질문 보내기">
-        <ArrowUp size={18} strokeWidth={2.3} aria-hidden="true" />
+    <form className={s.inputRow} onSubmit={event => {
+      event.preventDefault();
+      if (typing || !draft.trim()) return;
+      questionInput.current?.focus({ preventScroll: true });
+      onAsk(draft);
+    }}>
+      <label className={s.questionField}>
+        <span className={s.draftBox} data-draft={draft}>
+          <textarea ref={questionInput} rows={1} aria-label="유리에게 질문" placeholder={continuing ? "이어서 물어보세요" : "유리에게 물어보세요"}
+            maxLength={300} autoComplete="off" enterKeyHint="send" value={draft} onChange={event => onDraft(event.target.value)}
+            onKeyDown={event => {
+              if (event.key !== "Enter" || event.shiftKey) return;
+              event.preventDefault();
+              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || event.repeat) return;
+              event.currentTarget.form?.requestSubmit();
+            }} />
+        </span>
+      </label>
+      <button type="submit" disabled={typing || !draft.trim()} aria-label="질문 보내기">
+        <ArrowUp size={20} strokeWidth={2.25} aria-hidden="true" />
       </button>
     </form>
   </div>;
 }
 
-export function YuriTranscript({ turns, tone, onAction }: {
-  turns: YuriTurn[]; tone: "home" | "life" | "work"; onAction: (id: string) => void;
+export function YuriTranscript({ turns, typing, tone, onAction }: {
+  turns: YuriTurn[]; typing: boolean; tone: "home" | "life" | "work"; onAction: (id: string) => void;
 }) {
   const log = useRef<HTMLDivElement>(null);
+  const followingLatest = useRef(true);
   // Preserve keyboard entry when asking from the input and give shortcut users a stable focus target.
   useLayoutEffect(() => {
     const el = log.current;
     if (!el || !turns.length) return;
-    if (!document.activeElement?.matches("[data-chat-composer] input")) el.focus({ preventScroll: true });
+    if (!document.activeElement?.matches("[data-chat-composer] textarea")) el.focus({ preventScroll: true });
+    followingLatest.current = true;
+  }, [turns]);
+  useLayoutEffect(() => {
+    const el = log.current;
+    if (!el || !turns.length || !followingLatest.current) return;
     const frame = requestAnimationFrame(() => {
       const latest = el.lastElementChild;
       if (latest) el.scrollTop += latest.getBoundingClientRect().top - el.getBoundingClientRect().top;
     });
     return () => cancelAnimationFrame(frame);
-  }, [turns]);
+  }, [turns, typing]);
 
-  return <div ref={log} className={s.transcript} data-empty={!turns.length || undefined} role="log" aria-label="유리와 나눈 대화" aria-live="polite" tabIndex={turns.length ? 0 : -1}>
+  return <div ref={log} className={s.transcript} data-empty={!turns.length || undefined} role="log" aria-label="유리와 나눈 대화" aria-live="polite" tabIndex={turns.length ? 0 : -1}
+    onScroll={event => {
+      const el = event.currentTarget;
+      followingLatest.current = el.scrollHeight - el.scrollTop - el.clientHeight < 16;
+    }}>
     {!turns.length && <p className={s.chatGreeting}>이번 주 기록에서 어떤 게 궁금해요?</p>}
-    {turns.map(turn => <div key={turn.id} className={s.turn}>
+    {turns.map((turn, index) => <div key={turn.id} className={s.turn}>
       <p className={s.myMessage}><span className={s.readerOnly}>나 · </span>{turn.question}</p>
       <div className={s.reply}>
         <span className={s.speaker}>유리</span>
-        <YuriSurface card={turn.card} onAction={onAction} tone={tone} />
+        {typing && index === turns.length - 1 ? <span className={s.typingBubble} data-yuri-typing>
+          <span className={s.typingDots} aria-hidden="true"><i /><i /><i /></span>
+          답변 쓰는 중
+        </span> : <YuriSurface card={turn.card} onAction={onAction} tone={tone} />}
       </div>
     </div>)}
   </div>;

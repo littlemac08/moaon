@@ -15,7 +15,7 @@ type Props = {
   provider: Provider | "all";
   now: number;
   lastSyncedAt: number;
-  state: WorkConnection["state"];
+  state: WorkConnection["recordState"];
   weekOffset: number;
   syncNote?: string;
   onWeekChange: (offset: number) => void;

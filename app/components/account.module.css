@@ -1,0 +1,34 @@
+.trigger {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 44px; padding: 0 9px; border: 0; border-radius: 12px;
+  background: transparent; color: #385474; font: inherit; font-size: 14px; font-weight: 650;
+}
+.trigger:focus-visible, .dialog button:focus-visible { outline: 2px solid #426994; outline-offset: 2px; }
+:global(.topbar) .trigger { width: 44px; height: 44px; padding: 0; }
+:global(.topbar) .trigger > span { display: none; }
+.wait { min-height: 100dvh; display: grid; align-content: center; justify-items: center; gap: 12px; color: #3d5670; background: #f4f6f9; }
+.wait button { min-height: 44px; padding: 0 16px; border-radius: 12px; background: white; }
+.dialog {
+  width: min(392px, calc(100% - 28px)); max-height: calc(100dvh - 32px);
+  margin: auto; padding: 22px clamp(20px, 5vw, 28px) 20px; overflow-y: auto;
+  border: 1px solid #d6e1eb; border-radius: 24px; background: #fff; color: #263f5d;
+  box-shadow: 0 20px 64px #1e355535; font-family: inherit; word-break: keep-all; overflow-wrap: anywhere;
+}
+.dialog::backdrop { background: #182c4480; }
+:global(body):has(.dialog[open]) { overflow: hidden; }
+.dialog header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.dialog h2 { margin: 0; font-size: 24px; line-height: 1.3; letter-spacing: -.045em; }
+.close { display: grid; place-items: center; width: 44px; height: 44px; margin-right: -8px; color: #506881; background: transparent; border-radius: 50%; }
+.description { margin: 6px 0 18px; color: #54677b; font-size: 14px; line-height: 1.6; }
+.identity { display: flex; align-items: center; gap: 10px; margin: 12px 0 22px; }
+.identity svg { flex: none; color: #527294; }
+.identity strong { font-size: 16px; overflow-wrap: anywhere; }
+.dialog form { display: grid; gap: 12px; }
+.dialog label { display: grid; gap: 5px; color: #3d526a; font-size: 13px; font-weight: 650; }
+.dialog input { min-height: 46px; padding: 8px 13px; border: 1px solid #c8d5e2; border-radius: 12px; background: #f8fafc; color: #243c56; font-size: 16px; }
+.dialog input:focus { outline: 2px solid #6786a9; outline-offset: 1px; }
+.dialog small { margin-top: -6px; color: #52677a; font-size: 12px; }
+.error { color: #883e32; background: #fcf2ef; border-radius: 10px; padding: 10px 12px; font-size: 14px; line-height: 1.45; }
+.primary { min-height: 46px; width: 100%; margin-top: 4px; border-radius: 14px; background: #345781; color: white; font: inherit; font-weight: 700; }
+.switch { display: block; margin: 7px auto -5px; min-height: 44px; padding: 4px 8px; border-radius: 10px; color: #415e7e; background: transparent; font-size: 14px; }
+@media (max-height: 480px) { .dialog { padding-block: 10px; } }

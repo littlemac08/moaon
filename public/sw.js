@@ -1,4 +1,4 @@
-/* Cache the visited app shell; personal records stay in localStorage. */
+/* Cache the visited app shell. Account API responses must bypass the cache. */
 const CACHE = 'moaon-shell-v1';
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {

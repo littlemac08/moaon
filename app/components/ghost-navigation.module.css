@@ -260,7 +260,7 @@
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
-.bubble[data-chat] .composer { flex: none; margin-top: 5px; padding-top: 9px; }
+.bubble[data-chat] .composer { flex: none; margin-top: 5px; padding-top: 9px; border-top: 0; }
 .composerHeader { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
 .composerHeader h3 { margin: 0; padding-left: 3px; font-size: 14px; font-weight: 700; }
 .composerHeader button {
@@ -273,22 +273,48 @@
   background: #fff; color: var(--accent); font: inherit; font-size: 12px; line-height: 1.3; word-break: keep-all;
 }
 .inputRow {
-  display: flex; align-items: center; gap: 4px;
-  min-height: 46px; padding: 3px 4px 3px 12px; border: 1px solid var(--line); border-radius: 17px;
-  background: #f7f9fb;
+  display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: end;
+  padding: 2px; border: 1px solid transparent; border-radius: 25px;
+  background: color-mix(in srgb, var(--line) 34%, white);
 }
-.inputRow:focus-within { border-color: var(--accent); }
-.inputRow input {
-  flex: 1; width: 0; min-width: 0; height: 38px; padding: 0;
-  border: 0; border-radius: 0; outline: none; background: transparent; color: var(--ink);
-  font: inherit; font-size: 16px; box-shadow: none;
+.inputRow:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 68%, white);
 }
-.inputRow input::placeholder { color: #596b7e; }
+.questionField { display: grid; min-width: 0; padding: 10px 4px 10px 15px; cursor: text; }
+.draftBox {
+  position: relative; min-width: 0; font: inherit; font-size: 16px; line-height: 24px;
+  letter-spacing: -.02em; text-align: start;
+}
+/* Mirror wrapping so the native field grows with its draft, including after a viewport resize. */
+.draftBox::after, .draftBox textarea {
+  white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal; font: inherit; letter-spacing: inherit;
+}
+.draftBox::after {
+  content: attr(data-draft) " "; display: block; visibility: hidden;
+  min-height: 24px; max-height: 72px; overflow: hidden;
+}
+.draftBox textarea {
+  position: absolute; inset: 0; display: block; width: 100%; height: 100%; margin: 0; padding: 0;
+  resize: none; border: 0; border-radius: 0; outline: none; background: transparent;
+  color: var(--ink); caret-color: var(--accent); box-shadow: none; overflow-y: auto; scrollbar-width: thin;
+}
+.draftBox textarea::placeholder { color: color-mix(in srgb, var(--ink) 78%, white); opacity: 1; }
 .inputRow button {
-  display: grid; flex: none; place-items: center; width: 38px; height: 38px; padding: 0; border: 0;
-  border-radius: 13px; background: var(--accent); color: white;
+  display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0;
+  border-radius: 50%; background: transparent; color: white;
 }
-.inputRow button:disabled { background: var(--wash); color: var(--accent); opacity: .65; }
+.inputRow button svg {
+  width: 32px; height: 32px; box-sizing: border-box; padding: 6px;
+  border-radius: 50%; background: var(--accent);
+}
+.inputRow button:disabled { color: color-mix(in srgb, var(--ink) 55%, white); opacity: 1; }
+.inputRow button:disabled svg { background: color-mix(in srgb, var(--line) 65%, white); }
+.anchor .inputRow button:focus-visible { outline-offset: -3px; }
+@media (prefers-reduced-motion: no-preference) {
+  .inputRow { transition: border-color 140ms ease-out; }
+  .inputRow button svg { transition: background-color 140ms ease-out, transform 120ms ease-out; }
+  .inputRow button:enabled:active svg { transform: scale(.94); }
+}
 .transcript {
   flex: 1 1 auto; min-height: 0; padding: 3px 2px; overflow-y: auto; overscroll-behavior: contain;
   scrollbar-width: thin; border-radius: 8px;
@@ -302,12 +328,29 @@
 .turn { display: grid; align-content: start; gap: 9px; padding: 4px 1px 5px; }
 .turn + .turn { margin-top: 8px; }
 .myMessage {
+  white-space: pre-wrap;
   justify-self: end; max-width: 86%; margin: 0; padding: 8px 13px;
   border-radius: 15px 15px 4px 15px; background: var(--accent); color: white;
   font-size: 14px; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere;
 }
 .reply { width: 96%; --yuri-card-bg: #f5f7f9; --yuri-card-pad: 10px 12px; --yuri-card-border: transparent; }
 .speaker { display: block; margin: 0 0 3px 4px; font-size: 12px; font-weight: 680; color: var(--accent); }
+.typingBubble {
+  display: inline-flex; align-items: center; gap: 8px; padding: 9px 13px;
+  border-radius: 5px 15px 15px; background: var(--wash); color: var(--accent);
+  font-size: 12px; line-height: 1.5;
+}
+.typingDots { display: inline-flex; align-items: center; gap: 3px; }
+.typingDots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; }
+@media (prefers-reduced-motion: no-preference) {
+  .typingDots i { animation: typingDot 680ms ease-in-out infinite; }
+  .typingDots i:nth-child(2) { animation-delay: 100ms; }
+  .typingDots i:nth-child(3) { animation-delay: 200ms; }
+  @keyframes typingDot {
+    0%, 65%, 100% { transform: translateY(0); opacity: .45; }
+    32% { transform: translateY(-3px); opacity: 1; }
+  }
+}
 .readerOnly { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; white-space: nowrap; }
 .stage[data-keyboard] .anchor { --size: 44px; --bottom: 2px; }
 .stage[data-keyboard] .bubble[data-chat] .questions { display: none; }

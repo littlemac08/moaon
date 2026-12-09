@@ -5476,3 +5476,13 @@ body:has(.work-mode) { background: #faf6f4; }
 @media (min-width: 761px) {
   .today-page { padding-bottom: var(--app-dock-clearance); }
 }
+
+.topbar-start { grid-area: 1 / 1; display: flex; align-items: center; justify-self: start; }
+.account-record-status { display: grid; justify-items: center; align-content: center; min-height: 70dvh; gap: 16px; padding: 24px; color: #365578; }
+.account-record-status button, .account-record-status a { min-height: 44px; }
+.account-sync-warning { color: #74503b; font-size: 14px; padding-block: 6px; }
+.account-sync-warning a { color: inherit; text-decoration: underline; }
+@media (max-width: 520px) {
+  .topbar .detail-account-button { min-width: 38px; padding-inline: 3px; }
+  .topbar .detail-account-button span, .topbar-start .space-back span { display: none; }
+}

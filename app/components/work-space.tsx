@@ -114,7 +114,8 @@ export const WorkSpace = memo(function WorkSpace({ panel, chatKey, taskDay, dock
   const connectionLabel = { unpaired: "연결 전", loading: "연결 확인 중", online: "연결됨", offline: "오프라인" }[state];
   const hasData = synced > 0;
   const statusText = paired && synced ? "마지막 동기화 " + shortDate.format(synced) + " " + shortTime.format(synced) : "이 컴퓨터의 로컬 연결기";
-  const syncNote = state === "offline" ? hasData ? "오프라인 · " + statusText : "연결기를 확인해 주세요"
+  const syncNote = connection.cloud && !paired && hasData ? "계정에 저장된 기록 · 마지막 동기화 " + shortDate.format(synced) + " " + shortTime.format(synced)
+    : state === "offline" ? hasData ? "오프라인 · " + statusText : "연결기를 확인해 주세요"
     : state === "loading" && !hasData ? "기록을 불러오는 중" : state === "unpaired" ? "에이전트를 연결해 주세요" : undefined;
   const lastAgentRun = useMemo(() => {
     const latest = new Map<Provider, number>();
@@ -129,6 +130,8 @@ export const WorkSpace = memo(function WorkSpace({ panel, chatKey, taskDay, dock
   </div> : <div className={s.period} role="group" aria-label="집계 기간">{([["today","오늘"],["week","최근 7일"],["all","전체"]] as const).map(([id,label]) =>
     <button key={id} aria-pressed={period === id} onClick={() => { setPeriod(id); setLimit(25); setRequestLimit(25); }}>{label}</button>)}</div>;
   return <div className={s.workspace}>
+    {connection.cloudError && <div className={s.card} role="alert"><p>{connection.cloudError}</p>
+      <button className={s.secondary} type="button" onClick={refresh}>다시 시도</button></div>}
     {dock && panel !== "agents" && createPortal(<WorkAgentPicker providers={available} value={filter} progress={weekShare}
       onChange={value => {
         setAgent(value);
@@ -146,7 +149,7 @@ export const WorkSpace = memo(function WorkSpace({ panel, chatKey, taskDay, dock
     {panel !== "activity" && <div className={s.banner}>
       <div><span>{inChat && chat ? agentNames[chat.provider] : panel === "tasks" ? filter === "all" ? "전체 에이전트" : agentNames[filter] : "Work"}</span>
         <h1 ref={headingRef} tabIndex={-1}>{inChat ? chat?.title ?? "채팅 기록" : panel === "tasks" ? "작업리스트" : "에이전트 연결"}</h1>
-        <p>{inChat ? chat ? `요청 ${selected?.requests.length ?? 0}건 · ${day ? "이날" : "누적"} ${formatElapsed(selected?.total ?? 0)}` : "이 기기의 채팅 기록"
+        <p>{inChat ? chat ? `요청 ${selected?.requests.length ?? 0}건 · ${day ? "이날" : "누적"} ${formatElapsed(selected?.total ?? 0)}` : connection.cloud ? "계정에 저장된 채팅 기록" : "이 기기의 채팅 기록"
           : panel === "tasks" ? "채팅별 요청과 소요 시간" : "이 컴퓨터에서 쓰는 AI를 연결해요."}</p>
         {inChat && selected?.tokens != null && <p>보고된 토큰 {selected.tokens.toLocaleString("ko-KR")}개</p>}
         {inChat && selected && <ModelLine models={selected.models} />}</div>
@@ -159,9 +162,9 @@ export const WorkSpace = memo(function WorkSpace({ panel, chatKey, taskDay, dock
           <WorkRow key={run.key} run={run} day={day} now={now} observedAt={state === "online" ? synced : 0} />)}</ul>
         {selected.requests.length > requestLimit && <button className={s.more} onClick={() => setRequestLimit(n => n + 25)}>요청 더 보기</button>}
       </> : <div className={s.empty}><MessageSquare size={27} strokeWidth={1.4} aria-hidden="true" />
-        <strong>{chat ? "이 기간에 기록된 요청이 없어요." : state === "loading" ? "채팅을 불러오는 중이에요." : "이 기기에서 채팅을 찾을 수 없어요."}</strong>
+        <strong>{chat ? "이 기간에 기록된 요청이 없어요." : connection.recordState === "loading" ? "채팅을 불러오는 중이에요." : "채팅 기록을 찾을 수 없어요."}</strong>
       </div>}
-    </section> : panel === "activity" ? <WorkOverview report={week} syncNote={syncNote} state={state} provider={filter} now={now} lastSyncedAt={synced}
+    </section> : panel === "activity" ? <WorkOverview report={week} syncNote={syncNote} state={connection.recordState} provider={filter} now={now} lastSyncedAt={synced}
       weekOffset={weekOffset} onWeekChange={setWeekOffset} /> : panel === "tasks" ? (
       <section className={s.card} aria-labelledby="work-list-title">
         <div className={s.sectionTop}><h2 id="work-list-title">채팅 목록{chatCount > 0 && <small>{chatCount.toLocaleString()}개</small>}</h2>{periodControl}</div>
@@ -187,7 +190,7 @@ export const WorkSpace = memo(function WorkSpace({ panel, chatKey, taskDay, dock
           <button className={s.secondary} onClick={refresh}><RefreshCw size={15} />다시 확인</button>
           <button className={s.secondary} onClick={disconnect}><Unplug size={15} />이 브라우저 연결 해제</button></div></div>
           : <>
-            <p className={s.bodyText}>AI 도구와 같은 컴퓨터에서 모아온을 열고 연결기를 실행하세요. 작업 기록은 이 컴퓨터에 저장돼요.</p>
+            <p className={s.bodyText}>AI 도구와 같은 컴퓨터에서 모아온을 열고 연결기를 실행하세요. {connection.cloud ? "연결하면 연결기의 기존 작업과 새 작업이 이 계정에 저장돼요. 수집하도록 선택한 제목·모델·토큰도 포함돼요." : "작업 기록은 이 컴퓨터에 저장돼요."}</p>
             <a className={s.secondary} href="/work/moaon-work.mjs" download><Download size={15} />연결기 다운로드</a>
             <p className={s.step}>Node.js 20 이상에서 다운로드한 폴더를 열고 실행하세요.</p>
             <code className={s.command}>node moaon-work.mjs --origin {origin}</code>

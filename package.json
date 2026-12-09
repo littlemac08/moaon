@@ -13,7 +13,14 @@
     "build:sites": "node scripts/build-sites.mjs",
     "check:browser": "node scripts/check-browser-export.mjs && node scripts/check-moment-parts.mjs && node scripts/check-video-metadata.mjs",
     "check:work": "node scripts/check-work-activity.mjs && node scripts/check-work-bridge.mjs && node scripts/check-work-hooks.mjs && node scripts/check-work-chatgpt.mjs && node scripts/check-work-desktop.mjs && node scripts/check-work-desktop-title.mjs",
-    "check:sites": "node scripts/check-sites.mjs"
+    "check:sites": "node scripts/check-sites.mjs",
+    "db:init": "node scripts/moaon-db.mjs init",
+    "db:status": "node scripts/moaon-db.mjs status",
+    "db:probe": "node scripts/moaon-db-probe.mjs",
+    "db:backup": "node scripts/moaon-db.mjs backup",
+    "check:db": "node scripts/check-database.mjs",
+    "account:start": "node scripts/moaon-account-server.mjs",
+    "check:account": "node scripts/check-account-auth.mjs && node scripts/check-account-records.mjs"
   },
   "keywords": [],
   "author": "",

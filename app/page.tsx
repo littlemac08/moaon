@@ -24,6 +24,8 @@ import { TodayAction } from "./components/today-action";
 import { WorkSpace, type WorkPanel } from "./components/work-space";
 import { UnifiedHome } from "./components/unified-home";
 import { YuriGuide } from "./components/yuri-guide";
+import { AccountShell, AccountButton, useAccount } from "./components/account-shell";
+import { useAccountLife, type LifeData, type Routine, type Log, type Timer } from "./components/use-account-life";
 import { useWorkConnection } from "./components/use-work-connection";
 import { WeeklySummary } from "./components/weekly-summary";
 import { readVideoDuration } from "../lib/video-metadata.mjs";
@@ -52,22 +54,6 @@ import {
   PenLine,
   LoaderCircle,
 } from "lucide-react";
-type Routine = {
-  id: string;
-  name: string;
-  minutes: number;
-  icon: number;
-  color: string;
-};
-type Log = {
-  id: string;
-  routineId: string;
-  name: string;
-  seconds: number;
-  date: string;
-  mode: string;
-};
-type Timer = { routineId: string; elapsed: number; started: number | null; firstStarted?: number };
 type SessionView = {
   initialBounds: DOMRectReadOnly;
   bannerState: "running" | "paused" | null;
@@ -94,6 +80,7 @@ const initial: Routine[] = [
   { id: "move", name: "가볍게 움직이기", minutes: 30, icon: 1, color: "peach" },
   { id: "mind", name: "마음에 쉼표", minutes: 10, icon: 2, color: "purple" },
 ];
+const initialLife: LifeData = { routines: initial, logs: [], timer: null, pastGoals: {}, selectedMissionId: null };
 const icons = [BookOpen, Flame, Leaf, Headphones];
 function storedMissionId(routines: Routine[], id: unknown) {
   return routines.find(routine => routine.id === id)?.id ?? null;
@@ -152,6 +139,14 @@ function resolveScreen(locationHash: string) {
 }
 
 export default function Home() {
+  return <AccountShell><MoaonApp /></AccountShell>;
+}
+
+function MoaonApp() {
+  const { user, registerBeforeLogout } = useAccount();
+  const owner = user?.id;
+  const activeView = useRef(false);
+  useEffect(() => { activeView.current = true; return () => { activeView.current = false; }; }, []);
   const [hash, setHash] = useState("");
   const { route, homeMode, workMode, workPanel, workChat, taskDay, tab } = useMemo(() => resolveScreen(hash), [hash]);
   const [workDock, setWorkDock] = useState<HTMLDivElement | null>(null);
@@ -219,11 +214,24 @@ export default function Home() {
   );
   const [preferSelectedMission, setPreferSelectedMission] = useState(false);
   const [timer, setTimer] = useState<Timer | null>(null);
-  const [ready, setReady] = useState(false);
-  const workConnection = useWorkConnection(ready && route !== "#life/moments");
-  const [storageProblem, setStorageProblem] = useState<"invalid" | "conflict" | "unavailable" | null>(null);
+  const [guestReady, setReady] = useState(false);
+  const [guestStorageProblem, setStorageProblem] = useState<"invalid" | "conflict" | "unavailable" | null>(null);
   const lastStored = useRef<string | null>(null);
   const [pastGoals, setPastGoals] = useState<Record<string, number>>({});
+  const applyLife = useCallback((data: LifeData) => {
+    setRoutines(data.routines); setLogs(data.logs);
+    setTimer(data.timer ? { ...data.timer, firstStarted: data.timer.firstStarted ?? data.timer.started ?? undefined } : null);
+    setPastGoals(data.pastGoals); setSelectedMissionId(storedMissionId(data.routines, data.selectedMissionId));
+  }, []);
+  const cloudLife = useAccountLife(owner, initialLife, applyLife, registerBeforeLogout);
+  const ready = owner ? cloudLife.ready : guestReady;
+  const storageProblem = owner ? cloudLife.problem : guestStorageProblem;
+  const workConnection = useWorkConnection((Boolean(owner) || ready) && route !== "#life/moments", owner);
+  const life = useMemo(() => ({ routines, logs, timer, pastGoals, selectedMissionId }),
+    [routines, logs, timer, pastGoals, selectedMissionId]);
+  useLayoutEffect(() => {
+    if (cloudLife.ready) cloudLife.stage(life);
+  }, [cloudLife.ready, cloudLife.stage, life]);
   const [ghostView, setGhostView] = useState<GhostView>("closed");
   const [guideSeen, setGuideSeen] = useState<boolean | null>(null);
   const [replayingGuide, setReplayingGuide] = useState(false);
@@ -308,6 +316,11 @@ export default function Home() {
   useEffect(() => {
     try { setGuideSeen(localStorage.getItem(guideSeenKey) === "1"); }
     catch { setGuideSeen(false); }
+    const id = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(id);
+  }, []);
+  useEffect(() => {
+    if (owner) return;
     try {
       const raw = localStorage.getItem("morrow-v1");
       lastStored.current = raw;
@@ -322,26 +335,24 @@ export default function Home() {
       }
     } catch { setStorageProblem("invalid"); }
     setReady(true);
-    const id = setInterval(() => setNow(Date.now()), 500);
-    return () => clearInterval(id);
-  }, []);
+  }, [owner]);
   useEffect(() => {
-    if (!ready || storageProblem) return;
+    if (owner || !ready || storageProblem) return;
     try {
       if (localStorage.getItem("morrow-v1") !== lastStored.current) { setStorageProblem("conflict"); return; }
       const next = JSON.stringify({ routines, logs, timer, onboarded: true, pastGoals, selectedMissionId });
       localStorage.setItem("morrow-v1", next);
       lastStored.current = next;
     } catch { setStorageProblem("unavailable"); }
-  }, [routines, logs, timer, pastGoals, selectedMissionId, ready, storageProblem]);
+  }, [routines, logs, timer, pastGoals, selectedMissionId, ready, storageProblem, owner]);
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key === "morrow-v1" && event.newValue !== lastStored.current) setStorageProblem("conflict");
+      if (!owner && event.key === "morrow-v1" && event.newValue !== lastStored.current) setStorageProblem("conflict");
       if (event.key === guideSeenKey && event.newValue === "1") setGuideSeen(true);
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
-  }, []);
+  }, [owner]);
   useEffect(() => {
     if (toast) {
       const id = setTimeout(() => setToast(""), toast === savedRecordToast ? 10000 : 4500);
@@ -636,6 +647,7 @@ export default function Home() {
     try {
       if (file.size > 5 * 1024 * 1024) throw new Error();
       const data = JSON.parse(await file.text());
+      if (!activeView.current) return;
       const validDate = (value: unknown) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T12:00:00`));
       const valid = data?.format === "moaon-backup" && data.version === 1 && Array.isArray(data.routines) && Array.isArray(data.logs)
         && data.routines.every((r: Routine) => r && typeof r.id === "string" && typeof r.name === "string" && r.name.length > 0 && Number.isFinite(r.minutes) && r.minutes >= 1 && r.minutes <= 10080 && Number.isInteger(r.icon) && r.icon >= 0 && r.icon < icons.length && typeof r.color === "string")
@@ -644,12 +656,19 @@ export default function Home() {
         && (data.pastGoals === undefined || (data.pastGoals && typeof data.pastGoals === "object" && !Array.isArray(data.pastGoals) && Object.entries(data.pastGoals).every(([key, value]) => validDate(key) && typeof value === "number" && Number.isFinite(value) && value >= 0)))
         && (data.timer === null || (data.timer && data.routines.some((r: Routine) => r.id === data.timer.routineId) && Number.isFinite(data.timer.elapsed) && data.timer.elapsed >= 0 && (data.timer.started === null || (Number.isFinite(data.timer.started) && data.timer.started > 0))));
       if (!valid) throw new Error();
-      if (!window.confirm(`백업의 루틴 ${data.routines.length}개와 기록 ${data.logs.length}개로 이 기기의 데이터를 바꿀까요? 현재 데이터는 먼저 백업해두세요.`)) return;
+      if (!window.confirm(`백업의 루틴 ${data.routines.length}개와 기록 ${data.logs.length}개로 ${owner ? "이 계정" : "이 기기"}의 Life 기록을 바꿀까요? 현재 데이터는 먼저 백업해두세요.`)) return;
       // Persist first so a storage failure cannot silently replace the visible state.
       const restoredMissionId = storedMissionId(data.routines, data.selectedMissionId);
-      const restored = JSON.stringify({ routines: data.routines, logs: data.logs, timer: data.timer, pastGoals: data.pastGoals || {}, onboarded: true, selectedMissionId: restoredMissionId });
-      localStorage.setItem("morrow-v1", restored); lastStored.current = restored;
-      setRoutines(data.routines); setLogs(data.logs); setTimer(data.timer); setPastGoals(data.pastGoals || {}); setSelectedMissionId(restoredMissionId); setStorageProblem(null);
+      const next = { routines: data.routines, logs: data.logs, timer: data.timer, pastGoals: data.pastGoals || {}, selectedMissionId: restoredMissionId };
+      if (owner) {
+        try { await cloudLife.restore(next); }
+        catch { setToast("계정 기록을 복원하지 못했어요. 연결 상태와 최신 기록을 확인해 주세요."); return; }
+      } else {
+        const restored = JSON.stringify({ ...next, onboarded: true });
+        localStorage.setItem("morrow-v1", restored); lastStored.current = restored;
+        applyLife(next);
+        setStorageProblem(null);
+      }
       setPreferSelectedMission(false);
       setLastSave(null);
       setModal(null); setToast("백업을 복원했어요.");
@@ -883,7 +902,7 @@ export default function Home() {
       weekSeconds: total, weekGoalMinutes: goal },
   };
   const ghostNavigation = <GhostNavigation space={homeMode ? "home" : workMode ? "work" : "life"} route={route} briefingData={briefingData}
-    focusMode={fullscreenOpen} workPaired={workConnection.paired}
+    focusMode={fullscreenOpen} workPaired={workConnection.paired || (Boolean(owner) && (workConnection.activity.registeredProviders.length > 0 || workConnection.runs.length > 0))}
     away={ghostAway} disabled={busy || !!modal || !!recordPreview || guideOpen} weeklyGoalProgress={progress}
     hintsEnabled={ready && !fullscreenOpen && !toast && timerState !== "running"}
     view={ghostView} onViewChange={changeGhostView} onNavigate={goTo} onPageBack={goBack}>
@@ -898,15 +917,26 @@ export default function Home() {
   const todayStorageWarning = tab === "today" && storageProblem !== null;
   const backupLabel = todayStorageWarning ? "저장 중지 · 데이터 관리" : "데이터 관리";
   const storageWarning = storageProblem && <div className="storage-warning" role={tab === "today" ? undefined : "alert"}>
-    <strong>{storageProblem === "conflict" ? "다른 탭에서 기록이 변경됐어요" : "저장된 데이터를 확인할 수 없어요"}</strong>
-    <p>{storageProblem === "conflict" ? "이 탭의 변경 사항은 자동 저장을 멈췄어요. 필요하면 백업한 뒤 새로고침해 주세요." : "기존 데이터를 보호하기 위해 자동 저장을 멈췄어요. 백업 파일에서 복원할 수 있어요."}</p>
+    <strong>{storageProblem === "conflict" ? "다른 곳에서 Life 기록이 변경됐어요" : owner ? "계정 기록을 동기화하지 못했어요" : "저장된 데이터를 확인할 수 없어요"}</strong>
+    <p>{storageProblem === "conflict" ? "이 탭의 변경 사항은 자동 저장을 멈췄어요. 필요하면 백업한 뒤 새로고침해 주세요." : owner ? cloudLife.errorText || "연결을 확인한 뒤 다시 시도해 주세요. 아직 저장되지 않은 변경은 이 화면에 남아 있어요." : "기존 데이터를 보호하기 위해 자동 저장을 멈췄어요. 백업 파일에서 복원할 수 있어요."}</p>
     {tab !== "today" && <button type="button" onClick={() => setModal("backup")}>데이터 관리</button>}
     {storageProblem === "invalid" && lastStored.current !== null && <button type="button" onClick={downloadRawStorage}>원본 파일 저장</button>}
-    <button type="button" onClick={() => window.location.reload()}>새로고침</button>
+    {owner && storageProblem !== "conflict"
+      ? <button type="button" onClick={cloudLife.retry}>다시 시도</button>
+      : <button type="button" onClick={() => window.location.reload()}>새로고침</button>}
   </div>;
+  if (owner && !ready && !homeMode && !workMode) return <main className="account-record-status">
+    <p role="status">{storageProblem ? "계정의 Life 기록을 불러오지 못했어요." : "계정의 Life 기록을 불러오는 중이에요."}</p>
+    {storageProblem && <button type="button" onClick={cloudLife.retry}>다시 시도</button>}
+    <a href="#home">홈으로</a><AccountButton />
+  </main>;
   return <>
     <input ref={fileRef} type="file" accept="video/*" multiple hidden onChange={e => addFiles(e.target.files)} />
     {homeMode ? <UnifiedHome {...briefingData} lifeProgressByDay={lifeProgressByDay} onNavigate={navigateFromHome}
+      accountWarning={owner && (storageProblem || workConnection.cloudError) ? <div className="account-sync-warning" role="alert">
+        {storageProblem && <p>계정의 Life 기록을 확인해 주세요. <a href="#life">Life 열기</a></p>}
+        {workConnection.cloudError && <p>{workConnection.cloudError} <a href="#work">Work 열기</a></p>}
+      </div> : null}
       onOpenGuide={() => { setGhostView("closed"); setReplayingGuide(true); }} /> : (
     <div className={workMode ? "app-shell work-mode" : "app-shell"} data-ghost-away={ghostAway || undefined}>
       <aside className="sidebar" inert={fullscreenOpen}>
@@ -952,9 +982,9 @@ export default function Home() {
       </aside>
       <main className={workMode ? "work-page" : tab === "today" ? "today-page" : undefined} inert={fullscreenOpen}>
         <header className={`topbar ${workMode ? "work-topbar" : tab === "today" ? "today-topbar" : tab === "history" || momentStep === 0 ? historyStyles.topbar : ""}`}>
-          <button ref={backRef} type="button" className="space-back" onClick={goBack} disabled={busy} aria-label="뒤로가기">
+          <div className="topbar-start"><button ref={backRef} type="button" className="space-back" onClick={goBack} disabled={busy} aria-label="뒤로가기">
             <ChevronLeft size={19} aria-hidden="true" /><span>뒤로</span>
-          </button>
+          </button><AccountButton className="detail-account-button" /></div>
           <div className="topbar-actions">
             {workMode && !ghostAway && <a className="work-connect" href="#work/agents" aria-label="에이전트 연결" title="에이전트 연결"
               onClick={event => {
@@ -1474,11 +1504,11 @@ export default function Home() {
             <button type="button" className="primary" onClick={() => openGoal()}><Plus size={17} /> 루틴 추가</button>
           </div> : modal === "backup" ? <div className="backup-panel">
             {todayStorageWarning && storageWarning}
-            <p>루틴과 기록은 이 기기에만 저장돼요. 브라우저 데이터를 지우거나 기기를 바꾸기 전에 백업해 주세요.</p>
+            <p>{owner ? "이 계정의 루틴과 기록을 파일로 보관하거나, 이전에 저장한 Life 백업을 이 계정으로 가져올 수 있어요." : "루틴과 기록은 이 기기에만 저장돼요. 브라우저 데이터를 지우거나 기기를 바꾸기 전에 백업해 주세요."}</p>
             <button type="button" className="primary" onClick={downloadBackup}><Download size={18} /> 백업 파일 저장</button>
             <button type="button" className="backup-restore" onClick={() => backupRef.current?.click()}>백업 파일에서 복원</button>
             <input ref={backupRef} type="file" accept="application/json,.json" hidden onChange={(e) => void restoreBackup(e.target.files?.[0])} />
-            <small>복원하면 현재 기기의 루틴, 기록과 타이머가 백업 내용으로 바뀝니다. 진행 중인 타이머는 백업 시점에서 일시정지된 상태로 복원되며, 영상은 포함되지 않아요.</small>
+            <small>복원하면 {owner ? "이 계정" : "현재 기기"}의 루틴, 기록과 타이머가 백업 내용으로 바뀝니다. 진행 중인 타이머는 백업 시점에서 일시정지된 상태로 복원되며, 영상은 포함되지 않아요.</small>
           </div> : <>
           <p className="subtle">
             {isGoalEditor
@@ -1602,7 +1632,8 @@ export default function Home() {
       {!workMode && toast && !(sessionView?.closing && toast === savedRecordToast) && (
         <div className="toast">
           <Check size={17} aria-hidden="true" />
-          <span role="status">{toast}</span>
+          <span role="status">{owner && toast === savedRecordToast && (cloudLife.pending || storageProblem)
+            ? (storageProblem ? "계정에 아직 저장되지 않았어요." : "계정에 기록을 저장하고 있어요.") : toast}</span>
           {tab !== "today" && toast === savedRecordToast && savedRecord && <button className="toast-moment-action" type="button"
             onClick={() => openRecordMoment(savedRecord)}>{momentActionLabel}<ArrowRight size={14} aria-hidden="true" /></button>}
         </div>

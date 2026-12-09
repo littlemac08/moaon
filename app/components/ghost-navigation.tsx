@@ -77,6 +77,7 @@ const weeklyMoodDescription: Record<DayBalance, string> = {
 
 export function GhostNavigation({ space, route, weeklyGoalProgress, briefingData, away, disabled, view, onViewChange, onNavigate, onPageBack, hintsEnabled, focusMode, workPaired, children }: Props) {
   const [turns, setTurns] = useState<YuriTurn[]>([]);
+  const [typing, setTyping] = useState(false);
   const [draft, setDraft] = useState("");
   const stage = useRef<HTMLDivElement>(null);
   const anchor = useRef<HTMLDivElement>(null);
@@ -96,6 +97,12 @@ export function GhostNavigation({ space, route, weeklyGoalProgress, briefingData
   const submenu = view === "routines" || view === "agents" || view === "briefing";
   const submenuTitle = view === "briefing" ? "유리의 루틴 브리핑" : view === "routines" ? "루틴 선택" : "에이전트 선택";
   const title = chat ? "유리와 대화" : submenu ? submenuTitle : view === "more" ? "더보기" : space === "home" ? "공간 선택" : space === "life" ? "Life 메뉴" : "Work 메뉴";
+
+  useEffect(() => {
+    if (!typing) return;
+    const timer = window.setTimeout(() => setTyping(false), 800);
+    return () => window.clearTimeout(timer);
+  }, [typing]);
 
   useLayoutEffect(() => {
     if (!open) {
@@ -158,10 +165,11 @@ export function GhostNavigation({ space, route, weeklyGoalProgress, briefingData
 
   function ask(value: string) {
     const question = value.trim();
-    if (!question) return;
+    if (!question || typing) return;
     const previous = turns[turns.length - 1];
     const answer = getYuriReply(question, previous?.topic ?? null, briefingData);
     setTurns([...turns.slice(-19), { ...answer, id: (previous?.id ?? 0) + 1, question }]);
+    setTyping(!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     setDraft("");
     onViewChange("chat");
   }
@@ -219,7 +227,7 @@ export function GhostNavigation({ space, route, weeklyGoalProgress, briefingData
             <h2 id={panelId + "-title"}>{title}</h2>
             <button type="button" className={s.iconButton} aria-label="말풍선 닫기" onClick={close}><X size={17} aria-hidden="true" /></button>
           </header>
-          {chat ? <YuriTranscript turns={turns} tone={space} onAction={target => { close(); onNavigate(target); }} />
+          {chat ? <YuriTranscript turns={turns} typing={typing} tone={space} onAction={target => { close(); onNavigate(target); }} />
             : submenu ? children : space === "home" ? <nav className={s.spaces} aria-label="공간 선택">
               {menuItem(life, "spaceLink", "나를 위해 쓴 시간")}
               {menuItem(work, "spaceLink", "일에 쓴 시간")}
@@ -235,7 +243,7 @@ export function GhostNavigation({ space, route, weeklyGoalProgress, briefingData
               {menuItem(chatAction, "chatAction")}
             </>}
           {(chat || (space === "home" && view === "menu")) && <YuriComposer draft={draft} onDraft={setDraft} onAsk={ask}
-            space={space} chat={chat} lastTopic={turns[turns.length - 1]?.topic} onResume={() => openCommand("chat")} />}
+            space={space} chat={chat} typing={typing} lastTopic={turns[turns.length - 1]?.topic} onResume={() => openCommand("chat")} />}
           {(view !== "menu" || space !== "home") && <div className={s.menuTools}>
             <button type="button" title={backLabel} onClick={back}><ArrowLeft size={16} aria-hidden="true" /><span>이전 메뉴로</span></button>
             {view === "menu" && menuItem(moreAction)}

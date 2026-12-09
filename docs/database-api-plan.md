@@ -1,6 +1,6 @@
 # DB 구성 및 API 전환 계획
 
-> 계획 문서입니다. 현재 앱은 브라우저 localStorage와 브라우저 영상 변환을 사용하는 단일 사용자 데모이며, 아래 DB·인증·루틴 API는 아직 구현되지 않았습니다. 기존 Node 영상 API는 보존하지만 현재 UI에서는 호출하지 않습니다.
+> 현재 웹은 이메일 로그인, 세션과 계정별 `/api/account/life`·`/api/account/work`를 사용합니다. SQLite 스키마와 실제 계약은 [마이그레이션](../server/db/migrations)과 [실행 안내](dot-sqlite.md)를 기준으로 합니다. 아래 개별 리소스 API는 이후 확장 초안입니다.
 
 ## 목표와 범위
 
@@ -9,23 +9,13 @@
 ## 구성안
 
 - Next.js App Router의 Route Handler를 API 계층으로 사용하고, 서비스 계층에서 검증과 업무 규칙을 처리한다. 클라이언트가 DB에 직접 접근하지 않는다.
-- PostgreSQL을 기준 DB로 한다. 로컬 개발은 별도 개발 DB를 사용하고, 운영 DB와 자격 증명을 분리한다. DB 접근 라이브러리와 호스팅은 구현 시 마이그레이션·트랜잭션·운영 환경을 검토해 확정한다.
+- 서버의 SQLite 파일은 `MOAON_DB_PATH`로 지정한다. 로컬 개발과 Dot의 운영 파일을 분리한다. 정적 웹과 서버 사이의 인증된 HTTPS 경로는 실제 운영 환경에서 확정한다.
 - 인증은 검증된 인증 제공자를 도입하고 서버 세션에서 사용자 ID를 얻는다. 제공자는 배포 환경과 로그인 방식을 결정할 때 확정한다. 모든 개인 데이터 쿼리는 서버 측 사용자 ID로 범위를 제한한다.
 - 비밀값은 환경 변수로 관리하고 저장소에 커밋하지 않는다. 개발·테스트·운영 환경의 DB와 인증 설정을 분리한다. 스키마 변경은 버전 관리된 마이그레이션으로 적용하고 운영 적용 전 백업과 복구를 검증한다.
 
-## 데이터 모델 초안
+## 데이터 모델과 이관
 
-모든 ID는 서버 발급 UUID, 시각은 UTC `timestamptz`를 사용한다. 날짜는 사용자의 달력 날짜를 표현하는 `date`이며 사용자 시간대를 별도로 보관한다.
-
-| 테이블 | 주요 필드 및 제약 |
-| --- | --- |
-| `users` | `id`, 인증 제공자 식별자(유일), `timezone`(IANA, 기본 `Asia/Seoul`), `created_at`, `updated_at` |
-| `routines` | `id`, `user_id` FK, `name`, `weekly_goal_minutes` 양수, `icon`, `color`, `created_at`, `updated_at`, `archived_at` nullable |
-| `routine_logs` | `id`, `user_id` FK, `routine_id` FK, `routine_name_snapshot`, `seconds` 양수, `record_date` date, `mode` (`manual`/`timer`), `created_at`, `updated_at` |
-| `active_timers` | `user_id` 유일 FK, `routine_id` FK, `elapsed_seconds` 0 이상, `started_at` nullable, `version`, `updated_at` |
-| `import_batches` | `id`, `user_id` FK, `client_import_id`, `created_at`; `(user_id, client_import_id)` 유일로 재시도 중복 방지 |
-
-루틴 삭제는 보관 처리로 기록을 보존하고, 기록의 이름 스냅샷으로 당시 표시명을 유지한다. 기록·타이머의 루틴은 반드시 같은 사용자 소유여야 한다(복합 FK 또는 트랜잭션 내 소유권 검사). `routine_logs(user_id, record_date)`와 `routine_logs(user_id, routine_id, record_date)` 인덱스로 날짜·주간 조회를 지원한다. 주간 목표 변경 시 과거 기록에 현재 목표를 적용하는 기존 동작을 우선 유지한다.
+사용자·로그인 식별자·에이전트 연결을 구분하고, Life와 Work 기록은 소유자별로 관리한다. 절대 시각은 Unix 밀리초, Life의 날짜는 사용자가 선택한 현지 날짜로 저장한다. 루틴 삭제 후에도 당시 이름과 지난 주의 목표를 복원할 수 있다. 가져오기 배치 키와 타이머 수정 버전은 동기화 API를 도입할 때 추가한다. [현재 저장 범위](dot-sqlite.md)
 
 ## API 초안
 
@@ -64,7 +54,7 @@
 
 ## 구현 순서와 완료 기준
 
-1. DB·인증 제공자와 배포 환경 확정, 개발/테스트 DB 및 마이그레이션 구성.
+1. Dot에서 DB·백업을 초기화하고 실제 재접속과 외부 HTTPS 경로를 확인한다. 로그인 제공자와 배포 환경을 확정한다.
 2. 인증과 소유권 검사, 루틴·기록 API 및 DB 제약 구현. 다른 사용자 접근, 유효성 오류, 삭제 후 기록 보존을 테스트.
 3. 단일 타이머의 동시 요청·재시도·자정 경계 및 트랜잭션 테스트.
 4. 로컬 데이터 가져오기와 충돌 처리 구현. 실패·재시도에도 원본 보존 및 중복 없는지 검증.

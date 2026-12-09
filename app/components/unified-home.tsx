@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type CSSProperties } from "react";
+import { useState, type ReactNode, type CSSProperties } from "react";
 import { ArrowRight, BookOpen, BriefcaseBusiness, Leaf } from "lucide-react";
 import { formatGoalPercent, weekRange } from "../../lib/weekly.mjs";
 import { formatElapsed, workDateKey, workdayEstimate } from "../../lib/work-activity";
@@ -9,12 +9,14 @@ import { YuriSurface } from "./yuri-surface";
 import { DailyBalanceGhost } from "./calendar-ghost";
 import { useWorkdayFactor } from "./workday-basis";
 import { dailyGhostProgress, dayBalance, duration, hasWeekSnapshot, homeBriefing, unpairedLifeMood, weeklyWorkStatus, weekdays, workDayGap, type BriefingData } from "./home-briefing";
+import { AccountButton } from "./account-shell";
 import styles from "./unified-home.module.css";
 
 type DailyProps = BriefingData & { lifeProgressByDay: number[] };
 type Props = DailyProps & {
   onNavigate: (route: string) => void;
   onOpenGuide: () => void;
+  accountWarning?: ReactNode;
 };
 
 const monthDay = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric" });
@@ -101,7 +103,7 @@ function DailyComparison({ todayKey, routine, work, ready, routineError, lifePro
   </section>;
 }
 
-export function UnifiedHome({ ready, routineError, routine, work, todayKey, lifeProgressByDay, onNavigate, onOpenGuide }: Props) {
+export function UnifiedHome({ ready, routineError, routine, work, todayKey, lifeProgressByDay, onNavigate, onOpenGuide, accountWarning }: Props) {
   const data = { ready, routineError, routine, work, todayKey };
   const workStatus = weeklyWorkStatus(work, todayKey);
   const lifeKnown = ready && !routineError;
@@ -125,7 +127,7 @@ export function UnifiedHome({ ready, routineError, routine, work, todayKey, life
             <div className={styles.cardTop}><span id="home-life-space"><Leaf size={16} aria-hidden="true" />Life</span><ArrowRight size={17} aria-hidden="true" /></div>
             <h2 id="home-life">나를 위해 쓴 시간</h2>
             <div id="home-life-time" className={styles.metric}>{lifeKnown ? <Duration ms={routine.weekSeconds * 1000} /> : <strong className={styles.state}>{routineError ? "기록 미확인" : "확인 중"}</strong>}</div>
-            <small id="home-life-note">{lifeKnown ? lifeNote : "기기에 저장한 루틴 기준"}</small>
+            <small id="home-life-note">{lifeKnown ? lifeNote : "저장한 루틴 기준"}</small>
           </a>
           <a href="#work" onClick={followAppLink} data-space="work" className={styles.timeCard} aria-labelledby="home-work-space home-work" aria-describedby="home-work-time home-work-note">
             <div className={styles.cardTop}><span id="home-work-space"><BriefcaseBusiness size={16} aria-hidden="true" />Work</span><ArrowRight size={17} aria-hidden="true" /></div>
@@ -140,7 +142,8 @@ export function UnifiedHome({ ready, routineError, routine, work, todayKey, life
       </section>
 
       <DailyComparison {...data} lifeProgressByDay={lifeProgressByDay} />
-      <button id="home-guide-trigger" type="button" className={styles.guideLink} onClick={onOpenGuide} aria-haspopup="dialog"><BookOpen size={16} aria-hidden="true" />사용 가이드</button>
+      {accountWarning}
+      <div className={styles.homeTools}><button id="home-guide-trigger" type="button" className={styles.guideLink} onClick={onOpenGuide} aria-haspopup="dialog"><BookOpen size={16} aria-hidden="true" />사용 가이드</button><AccountButton /></div>
     </div>
   </main>;
 }

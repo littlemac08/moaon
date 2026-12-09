@@ -15,7 +15,7 @@ export type RoutineSummary = {
 };
 
 export type WorkSummary = {
-  state: "loading" | "unpaired" | "online" | "offline";
+  state: "loading" | "unpaired" | "online" | "offline" | "saved";
   hasData: boolean;
   totalMs: number;
   activeMs: number;
@@ -276,7 +276,7 @@ export function homeBriefing(topic: BriefingTopic, data: BriefingData): YuriCard
     else if (work.requests) title = `이번 주 기록을 보면 AI로 ${status.label} 일했어요.`;
     return { title, body: status.note, actions: [workList] };
   }
-  const lastSync = (work.state === "offline" || work.state === "loading") && work.synced > 0 ? `${syncFormat.format(work.synced)} 저장 기록 기준. ` : "";
+  const lastSync = work.state !== "online" && work.synced > 0 ? `${syncFormat.format(work.synced)} 저장 기록 기준. ` : "";
   if (topic === "workPeak" || topic === "workTimePeak") {
     const active = topic === "workTimePeak";
     const card = peakCard(active ? work.activeDays : work.days, todayKey, work, active);

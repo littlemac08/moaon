@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { accountFetch } from "./account-client";
 import { agentNames, groupWork, isWorkEvent, weeklyWorkReport, workDateKey, type Provider, type WorkEvent } from "../../lib/work-activity";
 
 type Activity = { events: WorkEvent[]; registeredProviders: Provider[] };
 type ConnectionState = "unpaired" | "loading" | "online" | "offline";
 const emptyActivity: Activity = { events: [], registeredProviders: [] };
-const keyName = "moaon-work-connection-v1";
-const cacheName = "moaon-work-snapshot-v1";
+const legacyKey = "moaon-work-connection-v1";
+const guestCache = "moaon-work-snapshot-v1";
 const providers = Object.keys(agentNames) as Provider[];
 const connectionHint = "이 컴퓨터에서 연결기가 실행 중인지, 실행 명령의 주소와 브라우저의 로컬 네트워크 권한을 확인해 주세요.";
 
@@ -35,7 +36,21 @@ function failureMessage(error: unknown) {
     : error instanceof Error ? error.message : connectionHint;
 }
 
-export function useWorkConnection(enabled: boolean) {
+export function useWorkConnection(enabled: boolean, owner?: string) {
+  const keyName = owner ? legacyKey + ":" + owner : legacyKey;
+  const cloudStamp = useRef(0);
+  const completedUploads = useRef(0);
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const [cloudError, setCloudError] = useState("");
+  const [cloudLoading, setCloudLoading] = useState(Boolean(owner));
+  const applyRemote = useCallback((snapshot: Activity & { synced: number }) => {
+    if (snapshot.synced < cloudStamp.current) return;
+    cloudStamp.current = snapshot.synced;
+    setSynced(snapshot.synced);
+    setActivity(snapshot);
+    setCloudError("");
+  }, []);
   const [key, setKey] = useState("");
   const [state, setState] = useState<ConnectionState>("loading");
   const [activity, setActivity] = useState(emptyActivity);
@@ -55,9 +70,10 @@ export function useWorkConnection(enabled: boolean) {
     pendingPair.current = null;
     lastSnapshot.current = "";
     keyRef.current = value;
-    setKey(value); setState(value ? "loading" : "unpaired"); setActivity(emptyActivity);
-    setSynced(0); setPairing(false); setPairError(""); setNotice("");
-  }, []);
+    setKey(value); setState(value ? "loading" : "unpaired");
+    if (!owner) { setActivity(emptyActivity); setSynced(0); }
+    setPairing(false); setPairError(""); setNotice("");
+  }, [owner]);
 
   useEffect(() => {
     if (!enabled || loaded.current) return;
@@ -65,15 +81,15 @@ export function useWorkConnection(enabled: boolean) {
     let saved = "";
     try { saved = localStorage.getItem(keyName) || ""; } catch { /* Storage is optional. */ }
     reset(saved);
-    if (!saved) return;
+    if (owner || !saved) return;
     try {
-      const snapshot = JSON.parse(localStorage.getItem(cacheName) || "null");
+      const snapshot = JSON.parse(localStorage.getItem(guestCache) || "null");
       const next = parseActivity(snapshot);
       if (next && Number.isFinite(snapshot.synced) && snapshot.synced > 0) {
         setActivity(next); setSynced(snapshot.synced);
       }
     } catch { /* Invalid caches can be replaced by the next successful sync. */ }
-  }, [enabled, reset]);
+  }, [enabled, reset, owner, keyName]);
 
   useEffect(() => {
     const otherTab = (event: StorageEvent) => {
@@ -82,21 +98,61 @@ export function useWorkConnection(enabled: boolean) {
     };
     window.addEventListener("storage", otherTab);
     return () => { pendingPair.current?.abort(); window.removeEventListener("storage", otherTab); };
-  }, [reset]);
+  }, [reset, keyName]);
 
-  const commit = useCallback((next: Activity) => {
+  const commit = useCallback(async (next: Activity, signal: AbortSignal) => {
     const stamp = Date.now();
-    // A successful poll after midnight also confirms coverage for the new day,
-    // even when no new activity was received.
     const serialized = workDateKey(stamp) + ":" + JSON.stringify(next);
-    setState("online"); setNotice(""); setSynced(stamp); setNow(stamp);
     if (serialized !== lastSnapshot.current) {
-      lastSnapshot.current = serialized; setActivity(next);
-      try { localStorage.setItem(cacheName, JSON.stringify({ ...next, synced: stamp })); } catch { /* Keep this session's data. */ }
+      if (owner) {
+        try {
+          const snapshot = await accountFetch<Activity & { synced: number }>("work", {
+            method: "POST", accountId: owner, body: next, signal,
+          });
+          if (signal.aborted) return;
+          completedUploads.current++;
+          applyRemote(snapshot);
+        } catch (error) {
+          if (signal.aborted) throw error;
+          throw new Error("계정에 Work 기록을 저장하지 못했어요. 연결 상태를 확인한 뒤 다시 시도해 주세요.");
+        }
+      } else {
+        setActivity(next);
+        try { localStorage.setItem(guestCache, JSON.stringify({ ...next, synced: stamp })); } catch { /* Keep session data. */ }
+      }
+      lastSnapshot.current = serialized;
     }
-  }, []);
+    if (!owner) setSynced(stamp);
+    setState("online"); setNotice(""); setNow(stamp);
+  }, [owner, applyRemote]);
 
   const refresh = useCallback(() => setRetry(n => n + 1), []);
+  useEffect(() => {
+    if (!owner || !enabled) return;
+    const controller = new AbortController();
+    let reading = false;
+    async function load() {
+      if (reading || document.hidden) return;
+      reading = true;
+      const generation = completedUploads.current;
+      try {
+        const data = await accountFetch<Activity & { synced: number }>("work", { accountId: owner, signal: controller.signal });
+        if (!controller.signal.aborted && generation === completedUploads.current) applyRemote(data);
+      } catch {
+        if (!controller.signal.aborted) setCloudError("계정의 Work 기록을 불러오지 못했어요.");
+      } finally { reading = false; if (!controller.signal.aborted) setCloudLoading(false); }
+    }
+    void load();
+    const timer = setInterval(load, 60000);
+    window.addEventListener("online", load);
+    document.addEventListener("visibilitychange", load);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      window.removeEventListener("online", load);
+      document.removeEventListener("visibilitychange", load);
+    };
+  }, [owner, enabled, retry, applyRemote]);
   useEffect(() => {
     if (!enabled) { pendingPair.current?.abort(); return; }
     const tick = () => setNow(Date.now());
@@ -113,10 +169,10 @@ export function useWorkConnection(enabled: boolean) {
     async function poll() {
       if (!alive || document.hidden || key !== keyRef.current) return;
       controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 6000);
+      const timeout = setTimeout(() => controller.abort(), 20000);
       try {
         const next = await readActivity(key, controller.signal);
-        if (alive && key === keyRef.current) commit(next);
+        if (alive && key === keyRef.current) await commit(next, controller.signal);
       } catch (error) {
         if (alive && key === keyRef.current) { setState("offline"); setNotice(failureMessage(error)); }
       } finally {
@@ -131,19 +187,19 @@ export function useWorkConnection(enabled: boolean) {
   }, [enabled, key, retry, commit, refresh]);
 
   const pair = useCallback(async (value: string) => {
-    if (!value || pendingPair.current) return;
+    if (!mounted.current || !value || pendingPair.current) return;
     const controller = new AbortController();
     pendingPair.current = controller;
-    const timeout = setTimeout(() => controller.abort(), 6500);
+    const timeout = setTimeout(() => controller.abort(), 20000);
     setPairing(true); setPairError("");
     try {
       const next = await readActivity(value, controller.signal);
       if (controller.signal.aborted || pendingPair.current !== controller) return;
+      lastSnapshot.current = "";
+      await commit(next, controller.signal);
+      if (controller.signal.aborted || pendingPair.current !== controller) return;
       keyRef.current = value;
       setKey(value);
-      // Publish the matching snapshot before notifying other tabs about the new key.
-      lastSnapshot.current = "";
-      commit(next);
       try { localStorage.setItem(keyName, value); } catch { /* Use the key in memory for this visit. */ }
     } catch (error) {
       if (pendingPair.current === controller) setPairError(failureMessage(error));
@@ -151,7 +207,7 @@ export function useWorkConnection(enabled: boolean) {
       clearTimeout(timeout);
       if (pendingPair.current === controller) { pendingPair.current = null; setPairing(false); }
     }
-  }, [commit]);
+  }, [commit, keyName]);
 
   const pairFile = useCallback(async (file?: File) => {
     if (!file) return;
@@ -175,23 +231,25 @@ export function useWorkConnection(enabled: boolean) {
 
   const disconnect = useCallback(() => {
     reset("");
-    try { localStorage.removeItem(cacheName); localStorage.removeItem(keyName); } catch { /* The session is already disconnected. */ }
-  }, [reset]);
+    try { if (!owner) localStorage.removeItem(guestCache); localStorage.removeItem(keyName); } catch { /* The session is already disconnected. */ }
+  }, [reset, keyName, owner]);
 
+  const recordState: ConnectionState | "saved" = owner && state === "unpaired"
+    ? (cloudError ? "offline" : synced > 0 ? "saved" : cloudLoading ? "loading" : "unpaired") : state;
   const runs = useMemo(() => groupWork(activity.events), [activity.events]);
   const currentWeek = useMemo(() => weeklyWorkReport(runs, "all", now), [runs, now]);
   const summary = useMemo(() => ({
-    state, hasData: synced > 0, totalMs: currentWeek.total, requests: currentWeek.requests, tokens: currentWeek.tokens, synced,
+    state: recordState, hasData: synced > 0, totalMs: currentWeek.total, requests: currentWeek.requests, tokens: currentWeek.tokens, synced,
     activeMs: currentWeek.active, activeDays: currentWeek.days.map(day => day.active),
     daysWithUnknownDuration: currentWeek.days.map(day => !day.durationKnown),
     daysWithPartialDuration: currentWeek.days.map(day => day.durationPartial),
     durationKnown: currentWeek.durationKnown, measuredRequests: currentWeek.measuredRequests,
     days: currentWeek.days.map(day => day.total),
-  }), [state, synced, currentWeek]);
+  }), [recordState, synced, currentWeek]);
   return useMemo(() => ({
-    state, paired: Boolean(key), activity, runs, now, synced, currentWeek, summary, notice,
+    state, recordState, cloud: Boolean(owner), cloudError, paired: Boolean(key), activity, runs, now, synced, currentWeek, summary, notice,
     pairing, pairError, pair, pairFile, refresh, disconnect,
-  }), [state, key, activity, runs, now, synced, currentWeek, summary, notice, pairing, pairError, pair, pairFile, refresh, disconnect]);
+  }), [state, recordState, owner, cloudError, key, activity, runs, now, synced, currentWeek, summary, notice, pairing, pairError, pair, pairFile, refresh, disconnect]);
 }
 
 export type WorkConnection = ReturnType<typeof useWorkConnection>;

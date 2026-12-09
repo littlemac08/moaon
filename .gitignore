@@ -5,3 +5,11 @@ node_modules/
 out/
 public/ffmpeg/
 .sites-build/
+.moaon-data/
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+.env
+.env.*
+!.env.example

@@ -61,6 +61,12 @@ for (const missing of [
 const data = { ready: true, routineError: false, todayKey, routine, work };
 const reflect = changes => homeBriefing("overview", { ...data, ...changes });
 
+// A signed-in phone can read server records even without a local agent bridge.
+const accountWork = { ...work, state: "saved" };
+assert.equal(weeklyWorkStatus(accountWork, todayKey).activeMs, 2 * hour);
+assert.equal(weeklyDockBalance(2 * hour, accountWork, todayKey), "balanced");
+assert.match(homeBriefing("workTime", { ...data, work: accountWork }).title, /2시간/);
+
 // A phone with two saved Life sessions can show its character without estimating desktop Work.
 const unpaired = { ...noWork, state: "unpaired", hasData: false, synced: 0 };
 assert.deepEqual([7000, 0, 4000, 11000, null].map(ms => unpairedLifeMood(ms, unpaired.state)),
