@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Layers3 } from "lucide-react";
+import { followAppLink, navigateAppRoute } from "../../lib/app-navigation";
 import { agentNames, formatElapsed, peakDayIndices, workDateKey, workdayEstimate, type weeklyWorkReport, type Provider } from "../../lib/work-activity";
 import { CalendarGhost } from "./calendar-ghost";
 import { WorkdayBasis, useWorkdayFactor } from "./workday-basis";
@@ -129,7 +130,7 @@ export function WorkOverview({ report, provider, now, lastSyncedAt, state, weekO
               </span>
             </time>;
           return <li key={day.start} aria-current={today ? "date" : undefined} data-future={future || undefined}>
-            {available ? <a className={s.dayLink} href={"#work/tasks/" + dateTime} aria-label={dateLabel + " 작업 보기"}>{stamp}</a> : stamp}
+            {available ? <a className={s.dayLink} href={"#work/tasks/" + dateTime} onClick={followAppLink} aria-label={dateLabel + " 작업 보기"}>{stamp}</a> : stamp}
             <strong className={s.percent} title={measured ? "사람 업무 시간 환산 추정 " + formatElapsed(estimate.humanMs) : undefined}>
               {measured ? percent : "—"}
             </strong>
@@ -139,9 +140,9 @@ export function WorkOverview({ report, provider, now, lastSyncedAt, state, weekO
       </ol>
       <WorkdayBasis factor={factor} onChange={setFactor} /></> : <YuriSurface tone="work"
         card={answer(view, report, state, lastSyncedAt, agent, now)} onAction={id => {
-          if (id === "agents") window.location.hash = "#work/agents";
+          if (id === "agents") navigateAppRoute("#work/agents");
           if (id === "calendar") { setView("calendar"); calendarTab.current?.focus(); }
-          if (id.startsWith("day/")) window.location.hash = "#work/tasks/" + id.slice(4);
+          if (id.startsWith("day/")) navigateAppRoute("#work/tasks/" + id.slice(4));
         }} />}
       </div>
     </section>

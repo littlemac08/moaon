@@ -4,6 +4,7 @@ import { useState, type CSSProperties } from "react";
 import { ArrowRight, BookOpen, BriefcaseBusiness, Leaf } from "lucide-react";
 import { weekRange } from "../../lib/weekly.mjs";
 import { formatElapsed, workDateKey } from "../../lib/work-activity";
+import { followAppLink } from "../../lib/app-navigation";
 import { YuriSurface } from "./yuri-surface";
 import { DailyBalanceGhost } from "./calendar-ghost";
 import { dayBalance, duration, hasWeekSnapshot, homeBriefing, unpairedLifeMood, weeklyWorkStatus, weekdays, workDayGap, type BriefingData } from "./home-briefing";
@@ -110,13 +111,13 @@ export function UnifiedHome({ ready, routineError, routine, work, todayKey, onNa
           </div>
         </header>
         <nav className={styles.pair} aria-label="이번 주 시간 비교와 상세 보기">
-          <a href="#life" data-space="routine" className={styles.timeCard} aria-labelledby="home-life-space home-life" aria-describedby="home-life-time home-life-note">
+          <a href="#life" onClick={followAppLink} data-space="routine" className={styles.timeCard} aria-labelledby="home-life-space home-life" aria-describedby="home-life-time home-life-note">
             <div className={styles.cardTop}><span id="home-life-space"><Leaf size={16} aria-hidden="true" />Life</span><ArrowRight size={17} aria-hidden="true" /></div>
             <h2 id="home-life">나를 위해 쓴 시간</h2>
             <div id="home-life-time" className={styles.metric}>{lifeKnown ? <Duration ms={routine.weekSeconds * 1000} /> : <strong className={styles.state}>{routineError ? "기록 미확인" : "확인 중"}</strong>}</div>
             <small id="home-life-note">{lifeKnown ? lifeNote : "기기에 저장한 루틴 기준"}</small>
           </a>
-          <a href="#work" data-space="work" className={styles.timeCard} aria-labelledby="home-work-space home-work" aria-describedby="home-work-time home-work-note">
+          <a href="#work" onClick={followAppLink} data-space="work" className={styles.timeCard} aria-labelledby="home-work-space home-work" aria-describedby="home-work-time home-work-note">
             <div className={styles.cardTop}><span id="home-work-space"><BriefcaseBusiness size={16} aria-hidden="true" />Work</span><ArrowRight size={17} aria-hidden="true" /></div>
             <h2 id="home-work">일에 쓴 시간</h2>
             <div id="home-work-time" className={styles.metric}>{workStatus.activeMs !== null ? <Duration ms={workStatus.activeMs} /> : <strong className={styles.state}>{workStatus.label}</strong>}</div>

@@ -6,6 +6,7 @@ import {
   ArrowLeft, ArrowUpRight, ChevronRight, CircleHelp, Clock3, Cpu,
   Download, FileKey2, Layers3, Link2, MessageSquare, Monitor, Plug, RefreshCw, Sparkles, Terminal, Unplug,
 } from "lucide-react";
+import { backWithinApp, followAppLink, navigateAppRoute, previousAppRoute } from "../../lib/app-navigation";
 import { agentNames, formatElapsed, groupConversations, weeklyWorkReport, workDayBounds, workOnDay, workRunModels, type Period, type Provider, type WorkDay, type WorkRun } from "../../lib/work-activity";
 import type { WorkConnection } from "./use-work-connection";
 import { WorkOverview } from "./work-overview";
@@ -57,9 +58,9 @@ function WorkRow({ run, observedAt, day, now }: { run: WorkRun; observedAt: numb
   </li>;
 }
 
-export const WorkSpace = memo(function WorkSpace({ panel, chatKey, taskDay, dock, connection, onAgentSelected, onShareChange }: {
+export const WorkSpace = memo(function WorkSpace({ panel, chatKey, taskDay, dock, connection, onAgentSelected }: {
   panel: WorkPanel; chatKey: string; taskDay?: string; dock: HTMLDivElement | null; connection: WorkConnection;
-  onAgentSelected: () => void; onShareChange: (progress: number) => void;
+  onAgentSelected: () => void;
 }) {
   const { state, activity, runs, currentWeek, now, synced, notice, paired, pairing, pairError, pair, pairFile, refresh, disconnect } = connection;
   const { events } = activity;
@@ -102,7 +103,6 @@ export const WorkSpace = memo(function WorkSpace({ panel, chatKey, taskDay, dock
   const week = useMemo(() => filter === "all" ? overallWeek : weeklyWorkReport(runs, filter, now, weekOffset),
     [filter, overallWeek, runs, now, weekOffset]);
   const weekShare = overallWeek.total ? 100 * week.total / overallWeek.total : 0;
-  useEffect(() => { onShareChange(weekShare); }, [weekShare, onShareChange]);
   const scope = chatKey ? "all" : filter;
   const chats = useMemo(() => panel === "tasks" ? groupConversations(runs, day ?? period, scope, now) : [], [panel, runs, day, period, scope, now]);
   const selected = chatKey ? chats.find(chat => chat.key === chatKey) : undefined;
@@ -125,7 +125,7 @@ export const WorkSpace = memo(function WorkSpace({ panel, chatKey, taskDay, dock
   }, [runs]);
   const periodControl = day ? <div className={s.dateFilter}>
     <time dateTime={taskDay}>{dateFilterLabel.format(day.start)}</time>
-    <a href={inChat ? "#work/chat/" + encodeURIComponent(chatKey) : "#work/tasks"}>날짜 해제</a>
+    <a href={inChat ? "#work/chat/" + encodeURIComponent(chatKey) : "#work/tasks"} onClick={followAppLink}>날짜 해제</a>
   </div> : <div className={s.period} role="group" aria-label="집계 기간">{([["today","오늘"],["week","최근 7일"],["all","전체"]] as const).map(([id,label]) =>
     <button key={id} aria-pressed={period === id} onClick={() => { setPeriod(id); setLimit(25); setRequestLimit(25); }}>{label}</button>)}</div>;
   return <div className={s.workspace}>
@@ -134,13 +134,14 @@ export const WorkSpace = memo(function WorkSpace({ panel, chatKey, taskDay, dock
         setAgent(value);
         setLimit(25);
         onAgentSelected();
-        if (inChat) window.location.hash = taskListHash;
+        if (inChat) navigateAppRoute(taskListHash);
       }} />, dock)}
     {inChat && <a className={s.backLink} href={taskListHash} onClick={event => {
-      if (window.history.state?.workListReturn === taskListHash && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+      if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      if (previousAppRoute() === taskListHash) {
         event.preventDefault();
-        window.history.back();
-      }
+        backWithinApp();
+      } else followAppLink(event);
     }}><ArrowLeft size={16} aria-hidden="true" />채팅 목록</a>}
     {panel !== "activity" && <div className={s.banner}>
       <div><span>{inChat && chat ? agentNames[chat.provider] : panel === "tasks" ? filter === "all" ? "전체 에이전트" : agentNames[filter] : "Work"}</span>
@@ -166,13 +167,7 @@ export const WorkSpace = memo(function WorkSpace({ panel, chatKey, taskDay, dock
         <div className={s.sectionTop}><h2 id="work-list-title">채팅 목록{chatCount > 0 && <small>{chatCount.toLocaleString()}개</small>}</h2>{periodControl}</div>
         {chats.length ? <>
           <ul className={s.chats}>{chats.slice(0, limit).map(item => <li key={item.key}>
-            <a id={"work-chat-" + item.key} className={s.chatLink} href={taskChatHash + encodeURIComponent(item.key)}
-              onClick={event => {
-                if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-                event.preventDefault();
-                window.location.hash = taskChatHash + encodeURIComponent(item.key);
-                window.history.replaceState({ ...window.history.state, workListReturn: taskListHash }, "");
-              }}>
+            <a id={"work-chat-" + item.key} className={s.chatLink} href={taskChatHash + encodeURIComponent(item.key)} onClick={followAppLink}>
               <ProviderMark provider={item.provider} />
               <span className={s.entryText}><strong>{item.title}</strong>
                 <span>{agentNames[item.provider]} · 요청 {item.requests.length}건{!day && <> · {shortDate.format(item.latestAt)} {shortTime.format(item.latestAt)}</>}</span>
@@ -231,7 +226,7 @@ export const WorkSpace = memo(function WorkSpace({ panel, chatKey, taskDay, dock
               <code className={s.command}>node moaon-hooks.mjs uninstall {guide}</code></details>
           </>}</div>
       </section>
-      {state === "online" && <a className={s.toActivity} href="#work/tasks">작업리스트 보기<ArrowUpRight size={16}/></a>}
+      {state === "online" && <a className={s.toActivity} href="#work/tasks" onClick={followAppLink}>작업리스트 보기<ArrowUpRight size={16}/></a>}
     </>}
   </div>;
 });

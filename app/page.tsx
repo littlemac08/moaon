@@ -7,6 +7,7 @@ import { GhostNavigation, type GhostView } from "./components/ghost-navigation";
 import type { BriefingData } from "./components/home-briefing";
 import { LifeBriefing } from "./components/life-briefing";
 import { parseWorkTaskRoute } from "../lib/work-activity";
+import { backWithinApp, followAppLink, navigateAppRoute } from "../lib/app-navigation";
 import { RoutinePicker } from "./components/routine-picker";
 import { RoutineControls } from "./components/routine-controls";
 import { FocusSession } from "./components/focus-session";
@@ -224,7 +225,6 @@ export default function Home() {
   const [ghostView, setGhostView] = useState<GhostView>("closed");
   const [guideSeen, setGuideSeen] = useState<boolean | null>(null);
   const [replayingGuide, setReplayingGuide] = useState(false);
-  const [workShare, setWorkShare] = useState(0);
   const pickerOpen = ghostView === "routines";
   const ghostAway = route === "#life/moments" || route === "#work/agents";
   const backRef = useRef<HTMLButtonElement>(null);
@@ -785,17 +785,12 @@ export default function Home() {
       scrollPageToTop();
       return;
     }
-    window.location.hash = target;
-    // A fresh deep link has no in-app predecessor. Mark only entries we create.
-    if (target === "#life/moments" || target === "#work/agents") {
-      window.history.replaceState({ ...window.history.state, moaonReturn: { route: target, from: route } }, "");
-    }
+    navigateAppRoute(target);
   }
   function goBack() {
     if (busy) return;
-    const entry = window.history.state?.moaonReturn;
-    if (entry?.route === route && entry.from !== route) window.history.back();
-    else window.location.replace(workMode ? "#work" : "#life");
+    if (fullscreenOpen) closeSession();
+    else backWithinApp();
   }
   function finishGuide(openMenu: boolean) {
     setGuideSeen(true);
@@ -862,10 +857,10 @@ export default function Home() {
       weekSeconds: total, weekGoalMinutes: goal },
   };
   const ghostNavigation = <GhostNavigation space={homeMode ? "home" : workMode ? "work" : "life"} route={route} briefingData={briefingData}
-    showLifeBriefing={ready && !fullscreenOpen}
-    away={ghostAway} disabled={busy || !!modal || guideOpen} progress={workMode ? workShare : progress}
+    focusMode={fullscreenOpen} workPaired={workConnection.paired}
+    away={ghostAway} disabled={busy || !!modal || guideOpen} weeklyGoalProgress={progress}
     hintsEnabled={ready && !fullscreenOpen && !toast && timerState !== "running"}
-    view={ghostView} onViewChange={changeGhostView} onNavigate={goTo}>
+    view={ghostView} onViewChange={changeGhostView} onNavigate={goTo} onPageBack={goBack}>
     {ghostView === "routines" && <RoutinePicker progress={progress} routines={routines} selectedId={focus?.id} timerId={timer?.routineId}
       onChoose={id => { closeGhost(); selectMission(id); }}
       onCreate={() => { closeGhost(); openGoal(undefined, true); }} />}
@@ -886,9 +881,9 @@ export default function Home() {
   return <>
     {homeMode ? <UnifiedHome {...briefingData} onNavigate={navigateFromHome}
       onOpenGuide={() => { setGhostView("closed"); setReplayingGuide(true); }} /> : (
-    <div className={workMode ? "app-shell work-mode" : "app-shell"}>
+    <div className={workMode ? "app-shell work-mode" : "app-shell"} data-ghost-away={ghostAway || undefined}>
       <aside className="sidebar" inert={fullscreenOpen}>
-        <a className="brand" href="#home" aria-label="모아온 홈" onClick={event => { if (busy) event.preventDefault(); }}>
+        <a className="brand" href="#home" aria-label="모아온 홈" onClick={event => { if (busy) event.preventDefault(); else followAppLink(event); }}>
           <span className="brand-mark">
             <Duck size={36} />
           </span>
@@ -930,9 +925,9 @@ export default function Home() {
       </aside>
       <main className={workMode ? "work-page" : tab === "today" ? "today-page" : undefined} inert={fullscreenOpen}>
         <header className={`topbar ${workMode ? "work-topbar" : tab === "today" ? "today-topbar" : tab === "history" || momentStep === 0 ? historyStyles.topbar : ""}`}>
-          {ghostAway && <button ref={backRef} type="button" className="space-back" onClick={goBack} disabled={busy} aria-label="뒤로가기">
+          <button ref={backRef} type="button" className="space-back" onClick={goBack} disabled={busy} aria-label="뒤로가기">
             <ChevronLeft size={19} aria-hidden="true" /><span>뒤로</span>
-          </button>}
+          </button>
           <div className="topbar-actions">
             {workMode && !ghostAway && <a className="work-connect" href="#work/agents" aria-label="에이전트 연결" title="에이전트 연결"
               onClick={event => {
@@ -959,7 +954,7 @@ export default function Home() {
         </header>
         {!workMode && tab !== "today" && storageWarning}
         <div ref={pageContentRef} className={workMode ? "page-content work-content" : tab === "history" ? `page-content ${historyStyles.content}` : "page-content"}>
-          {workMode ? <WorkSpace panel={workPanel} chatKey={workChat} taskDay={taskDay} dock={workDock} connection={workConnection} onShareChange={setWorkShare} onAgentSelected={closeGhost} /> : <>
+          {workMode ? <WorkSpace panel={workPanel} chatKey={workChat} taskDay={taskDay} dock={workDock} connection={workConnection} onAgentSelected={closeGhost} /> : <>
           {tab === "moments" && momentStep === 0 && <div className={historyStyles.bannerFrame}><PageHeading /></div>}
           {tab === "today" && (
             <>

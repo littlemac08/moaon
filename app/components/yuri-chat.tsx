@@ -9,6 +9,11 @@ import s from "./ghost-navigation.module.css";
 export type YuriTurn = { id: number; question: string; topic: BriefingTopic; card: YuriCard };
 
 const firstQuestions = ["나를 위해 쓴 시간은?", "일한 시간은?", "이번 주 균형은 어때?"];
+const chatStarters = {
+  home: firstQuestions,
+  life: ["나를 위해 쓴 시간은?", "루틴 목표 얼마나 남았어?"],
+  work: ["일한 시간은?", "가장 오래 일한 날은?"],
+};
 
 function followUps(topic?: BriefingTopic) {
   switch (topic) {
@@ -28,10 +33,17 @@ function followUps(topic?: BriefingTopic) {
   }
 }
 
-export function YuriComposer({ draft, onDraft, onAsk, chat, lastTopic, onResume }: {
+export function YuriComposer({ draft, onDraft, onAsk, chat, lastTopic, onResume, space = "home" }: {
   draft: string; onDraft: (text: string) => void; onAsk: (text: string) => void;
-  chat: boolean; lastTopic?: BriefingTopic; onResume: () => void;
+  chat: boolean; lastTopic?: BriefingTopic; onResume: () => void; space?: keyof typeof chatStarters;
 }) {
+  const firstQuestion = useRef<HTMLButtonElement>(null);
+  const continuing = chat && lastTopic !== undefined;
+  const questions = continuing ? followUps(lastTopic) : chatStarters[chat ? space : "home"];
+  useLayoutEffect(() => {
+    if (chat && !lastTopic) firstQuestion.current?.focus({ preventScroll: true });
+  }, [chat, lastTopic]);
+
   return <div className={s.composer} data-chat-composer>
     {!chat && <div className={s.composerHeader}>
       <h3>유리와 대화</h3>
@@ -39,12 +51,12 @@ export function YuriComposer({ draft, onDraft, onAsk, chat, lastTopic, onResume 
         이전 대화 보기 <ChevronRight size={13} aria-hidden="true" />
       </button>}
     </div>}
-    <div className={s.questions} role="group" aria-label={chat ? "이어서 물어보기" : "추천 질문"}>
-      {(chat ? followUps(lastTopic) : firstQuestions).map(question =>
-        <button key={question} type="button" onClick={() => onAsk(question)}>{question}</button>)}
+    <div className={s.questions} role="group" aria-label={continuing ? "이어서 물어보기" : "추천 질문"}>
+      {questions.map((question, index) =>
+        <button ref={index === 0 ? firstQuestion : undefined} key={question} type="button" onClick={() => onAsk(question)}>{question}</button>)}
     </div>
     <form className={s.inputRow} onSubmit={event => { event.preventDefault(); onAsk(draft); }}>
-      <input type="text" aria-label="유리에게 질문" placeholder={chat ? "이어서 물어보세요" : "이번 주 기록을 물어보세요"}
+      <input type="text" aria-label="유리에게 질문" placeholder={continuing ? "이어서 물어보세요" : "이번 주 기록을 물어보세요"}
         maxLength={300} autoComplete="off" enterKeyHint="send" value={draft} onChange={event => onDraft(event.target.value)}
         onKeyDown={event => {
           if (event.key === "Enter" && (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)) event.preventDefault();
@@ -63,7 +75,7 @@ export function YuriTranscript({ turns, tone, onAction }: {
   // Preserve keyboard entry when asking from the input and give shortcut users a stable focus target.
   useLayoutEffect(() => {
     const el = log.current;
-    if (!el) return;
+    if (!el || !turns.length) return;
     if (!document.activeElement?.matches("[data-chat-composer] input")) el.focus({ preventScroll: true });
     const frame = requestAnimationFrame(() => {
       const latest = el.lastElementChild;
@@ -72,7 +84,8 @@ export function YuriTranscript({ turns, tone, onAction }: {
     return () => cancelAnimationFrame(frame);
   }, [turns]);
 
-  return <div ref={log} className={s.transcript} role="log" aria-label="유리와 나눈 대화" aria-live="polite" tabIndex={0}>
+  return <div ref={log} className={s.transcript} data-empty={!turns.length || undefined} role="log" aria-label="유리와 나눈 대화" aria-live="polite" tabIndex={turns.length ? 0 : -1}>
+    {!turns.length && <p className={s.chatGreeting}>이번 주 기록에서 어떤 게 궁금해요?</p>}
     {turns.map(turn => <div key={turn.id} className={s.turn}>
       <p className={s.myMessage}><span className={s.readerOnly}>나 · </span>{turn.question}</p>
       <div className={s.reply}>

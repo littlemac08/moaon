@@ -5462,11 +5462,16 @@ body:has(.work-mode) { background: #faf6f4; }
 .topbar .space-back {
   grid-area: 1 / 1; justify-self: start; display: inline-flex; align-items: center; gap: 3px;
   min-width: 44px; min-height: 44px; padding: 0 10px 0 5px; background: transparent;
-  color: #365578; border-radius: 12px; font-size: 14px; font-weight: 650;
+  color: #365578; border-radius: 12px; font-size: 14px; font-weight: 650; white-space: nowrap;
 }
 .work-topbar .space-back { color: #85463a; }
 .space-back:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
-.app-shell:has(.space-back) .work-content { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+@media (max-width: 350px) {
+  .topbar { column-gap: 4px; }
+  .topbar .space-back { justify-content: center; padding-inline: 0; }
+  .topbar .space-back span { display: none; }
+}
+.app-shell[data-ghost-away] .work-content { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
 .app-shell .toast { bottom: var(--app-dock-clearance); }
 @media (min-width: 761px) {
   .today-page { padding-bottom: var(--app-dock-clearance); }
