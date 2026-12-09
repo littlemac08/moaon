@@ -7,7 +7,8 @@ import { accountFetch, AccountRequestError, sessionInvalidated, type AccountUser
 import s from "./account.module.css";
 
 type Flush = () => Promise<void>;
-type Account = { user: AccountUser | null; openAccount: () => void; registerBeforeLogout: (flush: Flush) => () => void };
+type AccountMode = "login" | "register";
+type Account = { user: AccountUser | null; openAccount: (mode: AccountMode) => void; registerBeforeLogout: (flush: Flush) => () => void };
 const Context = createContext<Account | null>(null);
 const sessionMarker = "moaon-account-change-v1";
 type Session = { user: AccountUser | null };
@@ -18,13 +19,18 @@ export function useAccount() {
   return account;
 }
 
-export function AccountButton({ className = "" }: { className?: string }) {
+export function AccountButton({ className = "", showSignup = false }: { className?: string; showSignup?: boolean }) {
   const { user, openAccount } = useAccount();
   const label = user ? "내 계정" : "로그인";
-  return <button type="button" className={s.trigger + " " + className} onClick={openAccount}
+  const button = <button type="button" className={s.trigger + " " + className} onClick={() => openAccount("login")}
     aria-label={label} title={label} aria-haspopup="dialog">
     <CircleUserRound size={18} aria-hidden="true" /><span>{label}</span>
   </button>;
+  if (user || !showSignup) return button;
+  return <div className={s.guestActions}>
+    {button}
+    <button type="button" className={s.signup} aria-haspopup="dialog" onClick={() => openAccount("register")}>이메일 가입</button>
+  </div>;
 }
 
 function rememberSession(user: AccountUser | null, notify: boolean) {
@@ -44,7 +50,7 @@ function lastSessionWasPrivate() {
 export function AccountShell({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AccountUser | null | undefined>(undefined);
   const [unavailable, setUnavailable] = useState(false);
-  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<AccountMode | null>(null);
   const identity = useRef<AccountUser | null | undefined>(undefined);
   const request = useRef(0);
   const flushes = useRef(new Set<Flush>());
@@ -61,7 +67,7 @@ export function AccountShell({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async (conceal = false) => {
     const revision = ++request.current;
-    if (conceal) { identity.current = undefined; setUser(undefined); setOpen(false); }
+    if (conceal) { identity.current = undefined; setUser(undefined); setMode(null); }
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 7000);
     try {
@@ -113,9 +119,8 @@ export function AccountShell({ children }: { children: ReactNode }) {
     flushes.current.add(flush);
     return () => { flushes.current.delete(flush); };
   }, []);
-  const openAccount = useCallback(() => setOpen(true), []);
-  const value = useMemo(() => ({ user: user ?? null, openAccount, registerBeforeLogout }),
-    [user, openAccount, registerBeforeLogout]);
+  const value = useMemo(() => ({ user: user ?? null, openAccount: setMode, registerBeforeLogout }),
+    [user, registerBeforeLogout]);
   const flush = () => Promise.all(Array.from(flushes.current, callback => callback()));
 
   if (user === undefined) return <main className={s.wait} aria-live="polite">
@@ -124,17 +129,19 @@ export function AccountShell({ children }: { children: ReactNode }) {
   </main>;
   return <Context.Provider value={value}>
     <Fragment key={user?.id ?? "guest"}>{children}</Fragment>
-    {open && <AccountDialog key={"dialog-" + (user?.id ?? "guest")} user={user} unavailable={unavailable} onFlush={flush}
-      onClose={() => setOpen(false)} onChanged={next => { setOpen(false); apply(next, true); }} />}
+    {mode && <AccountDialog key={"dialog-" + (user?.id ?? "guest")} mode={mode} onModeChange={setMode}
+      user={user} unavailable={unavailable} onFlush={flush}
+      onClose={() => setMode(null)} onChanged={next => { setMode(null); apply(next, true); }} />}
   </Context.Provider>;
 }
 
-function AccountDialog({ user, unavailable, onClose, onChanged, onFlush }: {
+function AccountDialog({ user, mode, onModeChange, unavailable, onClose, onChanged, onFlush }: {
+  mode: AccountMode; onModeChange: (mode: AccountMode) => void;
   user: AccountUser | null; unavailable: boolean; onClose: () => void;
   onChanged: (user: AccountUser | null) => void; onFlush: () => Promise<unknown>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [register, setRegister] = useState(false);
+  const register = mode === "register";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -176,10 +183,10 @@ function AccountDialog({ user, unavailable, onClose, onChanged, onFlush }: {
 
   return <dialog ref={dialog} className={s.dialog} aria-labelledby="moaon-account-title"
     onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
-    <header><h2 id="moaon-account-title">{user ? "내 계정" : register ? "계정 만들기" : "모아온 로그인"}</h2>
+    <header><h2 id="moaon-account-title">{user ? "내 계정" : register ? "이메일 가입" : "이메일 로그인"}</h2>
       <button type="button" className={s.close} aria-label="닫기" disabled={busy} onClick={onClose}><X size={20} /></button></header>
     {user ? <div className={s.identity}><CircleUserRound size={26} /><strong>{user.email}</strong></div>
-      : <p className={s.description}>로그인하면 내 Life와 Work 기록을 다른 기기에서도 이어서 볼 수 있어요.</p>}
+      : <p className={s.description}>{register ? "이메일과 비밀번호로 가입하면 바로 로그인돼요." : "가입한 이메일로 내 Life와 Work 기록을 이어서 보세요."}</p>}
     <form onSubmit={submit}>
       {!user && <>
         <label>이메일<input type="email" name="email" required maxLength={254} autoComplete="username"
@@ -187,14 +194,14 @@ function AccountDialog({ user, unavailable, onClose, onChanged, onFlush }: {
         <label>비밀번호<input type="password" name="password" required autoComplete={register ? "new-password" : "current-password"}
           minLength={register ? 12 : undefined} aria-describedby={register ? "password-hint" : undefined}
           value={password} onChange={e => setPassword(e.target.value)} /></label>
-        {register && <small id="password-hint">12자 이상으로 입력해 주세요.</small>}
+        {register && <small id="password-hint">12~128자로 입력해 주세요.</small>}
       </>}
       {(error || unavailable) && <p role="alert" className={s.error}>{error || "계정 서버 연결을 확인해 주세요."}</p>}
-      <button type="submit" className={s.primary} disabled={busy}>{busy ? "처리 중…" : user ? "로그아웃" : register ? "계정 만들기" : "로그인"}</button>
+      <button type="submit" className={s.primary} disabled={busy}>{busy ? "처리 중…" : user ? "로그아웃" : register ? "가입하고 시작하기" : "로그인"}</button>
     </form>
     {!user && <button type="button" className={s.switch} disabled={busy} onClick={() => {
-      setRegister(!register); setPassword(""); setError("");
-    }}>{register ? "이미 계정이 있어요 · 로그인" : "처음이에요 · 계정 만들기"}</button>}
+      onModeChange(register ? "login" : "register"); setPassword(""); setError("");
+    }}>{register ? "이미 가입했어요 · 로그인" : "처음이에요 · 이메일 가입"}</button>}
     {canDiscard && <button type="button" className={s.switch} disabled={busy}
       onClick={event => void submit(event, true)}>미저장 변경을 버리고 로그아웃</button>}
   </dialog>;

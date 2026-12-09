@@ -3,7 +3,12 @@
   min-height: 44px; padding: 0 9px; border: 0; border-radius: 12px;
   background: transparent; color: #385474; font: inherit; font-size: 14px; font-weight: 650;
 }
-.trigger:focus-visible, .dialog button:focus-visible { outline: 2px solid #426994; outline-offset: 2px; }
+.guestActions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.signup {
+  min-height: 44px; padding: 0 14px; border: 0; border-radius: 14px;
+  background: #e7eef7; color: #345781; font: inherit; font-size: 14px; font-weight: 650;
+}
+.trigger:focus-visible, .signup:focus-visible, .dialog button:focus-visible { outline: 2px solid #426994; outline-offset: 2px; }
 :global(.topbar) .trigger { width: 44px; height: 44px; padding: 0; }
 :global(.topbar) .trigger > span { display: none; }
 .wait { min-height: 100dvh; display: grid; align-content: center; justify-items: center; gap: 12px; color: #3d5670; background: #f4f6f9; }

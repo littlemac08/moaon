@@ -143,7 +143,7 @@ export function UnifiedHome({ ready, routineError, routine, work, todayKey, life
 
       <DailyComparison {...data} lifeProgressByDay={lifeProgressByDay} />
       {accountWarning}
-      <div className={styles.homeTools}><button id="home-guide-trigger" type="button" className={styles.guideLink} onClick={onOpenGuide} aria-haspopup="dialog"><BookOpen size={16} aria-hidden="true" />사용 가이드</button><AccountButton /></div>
+      <div className={styles.homeTools}><button id="home-guide-trigger" type="button" className={styles.guideLink} onClick={onOpenGuide} aria-haspopup="dialog"><BookOpen size={16} aria-hidden="true" />사용 가이드</button><AccountButton showSignup /></div>
     </div>
   </main>;
 }
